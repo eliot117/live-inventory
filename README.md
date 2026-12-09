@@ -23,12 +23,11 @@ The card shows what Claude is doing. The bar sweeps while tools run, and each co
 |---|---|---|---|
 | <img src="docs/media/card-working.gif" width="170" alt="Live card while Claude works"> | <img src="docs/media/card-juggle.gif" width="170" alt="Live card while agents run"> | <img src="docs/media/card-done.gif" width="170" alt="Live card when a step is done"> | <img src="docs/media/card-sleep.gif" width="170" alt="Live card when the chat is quiet"> |
 
-### Box icons and headers
+### Box headers
 
-<img src="docs/media/box-icons.gif" width="330" alt="The eight box icons, a ring turning round the ones in use">
 <img src="docs/media/box-headers.gif" width="330" alt="Box headers, with a light lapping round the ones in use">
 
-A ring turns round an icon, and a light laps round a header, while that box is in use.
+A light laps round a box's header while that box is in use.
 
 ## What it shows
 
@@ -45,15 +44,23 @@ The pane opens on its own in every chat. Type `/inventory` to open it yourself.
 
 ## Clawd, the pixel pet
 
-The live card's pet acts out what Claude is doing: it works while tools run, hops when a step finishes, juggles when several agents run, pants when context is nearly full, and falls asleep when the chat goes quiet.
+The live card's pet changes animation with what is happening in the chat.
 
-| <img src="docs/pet/idle.gif" width="96" alt="Idle"> | <img src="docs/pet/working.gif" width="96" alt="Working"> | <img src="docs/pet/walk.gif" width="96" alt="Walking"> | <img src="docs/pet/hop.gif" width="96" alt="Hop"> |
-|---|---|---|---|
-| Idle | Working | Walking | Hop |
-| <img src="docs/pet/alert.gif" width="96" alt="Needs you"> | <img src="docs/pet/done.gif" width="96" alt="Done"> | <img src="docs/pet/sleep.gif" width="96" alt="Asleep"> | <img src="docs/pet/fail.gif" width="96" alt="Failed"> |
-| Needs you | Done | Asleep | Failed |
-| <img src="docs/pet/juggle.gif" width="96" alt="Juggling agents"> | <img src="docs/pet/pant.gif" width="96" alt="Context nearly full"> | <img src="docs/pet/scrunch.gif" width="96" alt="Scrunch"> | <img src="docs/pet/dance.gif" width="96" alt="Dance"> |
-| Juggling agents | Context nearly full | Scrunch | Dance |
+| Animation | When it plays |
+|---|---|
+| <img src="docs/pet/idle.gif" width="72" alt="Idle animation"> | Nothing is running |
+| <img src="docs/pet/working.gif" width="72" alt="Working animation"> | Writing: editing files, running commands or starting an agent |
+| <img src="docs/pet/walk.gif" width="72" alt="Walking animation"> | Reading, searching or planning |
+| <img src="docs/pet/alert.gif" width="72" alt="Alert animation"> | Asking: a question or a plan is waiting for you |
+| <img src="docs/pet/hop.gif" width="72" alt="Hop animation"> | A test or check passed |
+| <img src="docs/pet/fail.gif" width="72" alt="Fail animation"> | A test or check failed |
+| <img src="docs/pet/done.gif" width="72" alt="Done animation"> | The turn ended, with to-do steps still left |
+| <img src="docs/pet/dance.gif" width="72" alt="Dance animation"> | The turn ended, with every to-do step finished |
+| <img src="docs/pet/juggle.gif" width="72" alt="Juggle animation"> | Three or more agents are running |
+| <img src="docs/pet/work-dance.gif" width="72" alt="Work-dance animation"> | Three or more agents are running, and another is starting |
+| <img src="docs/pet/scrunch.gif" width="72" alt="Scrunch animation"> | The chat is being compacted |
+| <img src="docs/pet/pant.gif" width="72" alt="Pant animation"> | Context is 80% full or more |
+| <img src="docs/pet/sleep.gif" width="72" alt="Sleep animation"> | No activity for a minute |
 
 Pet art and GIFs come from [glowup](https://github.com/NovusEdge/glowup) by Aliasgar Khimani, MIT licence (see `docs/pet/LICENSE-glowup.txt`).
 

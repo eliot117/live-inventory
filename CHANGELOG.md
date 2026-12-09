@@ -4,7 +4,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and 
 
 ## [Unreleased]
 ### Added
-- README screenshots and short clips: the pane, the live card, the box icons and headers (in `docs/media/`).
+- README screenshots and short clips: the pane, the live card and the box headers (in `docs/media/`).
+- README pet table: each animation with when it plays.
 
 ## [0.11.3] - 2026-12-09
 ### Changed
