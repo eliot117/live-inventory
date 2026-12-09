@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.11.3] - 2026-12-09
+### Changed
+- The folder icon is 10% smaller.
+
 ## [0.11.2] - 2026-12-09
 ### Changed
 - The Context files box icon is now a soft outlined folder (rounded corners, curved tab).
