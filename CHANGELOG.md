@@ -8,6 +8,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and 
 - README pet table: each animation with when it plays.
 - Pane tour clip and the two pane stills re-recorded from a new demo chat (idle yawn and popcorn, all boxes in use, three helpers).
 - Wider pane crops with even borders, and a Graphify box example clip.
+- Pet table: yawning, eating popcorn and panting walk added (GIFs rendered from the pet's own frames).
 
 ## [0.11.3] - 2026-12-09
 ### Changed

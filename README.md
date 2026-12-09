@@ -11,8 +11,8 @@ A Claude Code mod that adds a side pane listing what the current chat has used, 
 The pane in a short demo chat: Clawd yawns and eats popcorn while idle, then the chat reads two files, looks up docs through Context7, runs a skill and starts three helpers. The pet dances when the to-do list is finished. The first three boxes, then Agents to Commands:
 
 <p>
-  <img src="docs/media/pane-top.png" height="440" alt="Live card, to-do list and context files">
-  <img src="docs/media/pane-bottom.png" height="440" alt="Agents, connectors, plugins, skills and commands">
+  <img src="docs/media/pane-top.png" width="56%" alt="Live card, to-do list and context files">
+  <img src="docs/media/pane-bottom.png" width="40%" alt="Agents, connectors, plugins, skills and commands">
 </p>
 
 An example of the Graphify box, from a project that has a `graphify-out/graph.json`:
@@ -52,18 +52,21 @@ The live card's pet changes animation with what is happening in the chat.
 
 | Showing | Animation | When it plays |
 |---|---|---|
-| <img src="docs/pet/idle.gif" width="72" alt="Idling animation"> | Idling | Nothing is running |
+| <img src="docs/pet/idle.gif" width="72" alt="Idle animation"> | Idle | Nothing is running |
+| <img src="docs/pet/yawn.gif" width="72" alt="Yawning animation"> | Yawning | Now and then while idle |
+| <img src="docs/pet/popcorn.gif" width="72" alt="Eating popcorn animation"> | Eating popcorn | Now and then while idle |
 | <img src="docs/pet/working.gif" width="72" alt="Typing animation"> | Typing | Editing files, running commands or starting an agent |
 | <img src="docs/pet/walk.gif" width="72" alt="Walking animation"> | Walking | Reading, searching or planning |
 | <img src="docs/pet/alert.gif" width="72" alt="Asking animation"> | Asking | A question or a plan is waiting for you |
 | <img src="docs/pet/hop.gif" width="72" alt="Hopping animation"> | Hopping | A test or check passed |
-| <img src="docs/pet/fail.gif" width="72" alt="Failing animation"> | Failing | A test or check failed |
-| <img src="docs/pet/done.gif" width="72" alt="Finishing animation"> | Finishing | The turn ended, with to-do steps still left |
+| <img src="docs/pet/fail.gif" width="72" alt="Fail animation"> | Fail | A test or check failed |
+| <img src="docs/pet/done.gif" width="72" alt="Finished animation"> | Finished | The turn ended, with to-do steps still left |
 | <img src="docs/pet/dance.gif" width="72" alt="Dancing animation"> | Dancing | The turn ended, with every to-do step finished |
 | <img src="docs/pet/juggle.gif" width="72" alt="Juggling animation"> | Juggling | Three or more agents are running |
-| <img src="docs/pet/work-dance.gif" width="72" alt="Work-dancing animation"> | Work-dancing | Three or more agents are running, and another is starting |
+| <img src="docs/pet/work-dance.gif" width="72" alt="Working animation"> | Working | Three or more agents are running, and another is starting |
 | <img src="docs/pet/scrunch.gif" width="72" alt="Scrunching animation"> | Scrunching | The chat is being compacted |
 | <img src="docs/pet/pant.gif" width="72" alt="Panting animation"> | Panting | Context is 80% full or more |
+| <img src="docs/pet/pant-walk.gif" width="72" alt="Panting walk animation"> | Panting walk | Reading, searching or planning, with context 80% full or more |
 | <img src="docs/pet/sleep.gif" width="72" alt="Sleeping animation"> | Sleeping | No activity for a minute |
 
 Pet art and GIFs come from [glowup](https://github.com/NovusEdge/glowup) by Aliasgar Khimani, MIT licence (see `docs/pet/LICENSE-glowup.txt`).
