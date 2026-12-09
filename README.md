@@ -48,28 +48,28 @@ The pane opens on its own in every chat. Type `/inventory` to open it yourself.
 
 ## Clawd, the pixel pet
 
-The live card's pet changes animation with what is happening in the chat.
+The live card's pet changes animation with what is happening in the chat. Each row shows the whole card, so you can see the bar and counters with it.
 
 | Showing | Animation | When it plays |
 |---|---|---|
-| <img src="docs/pet/idle.gif" width="72" alt="Idle animation"> | Idle | Nothing is running |
-| <img src="docs/pet/yawn.gif" width="72" alt="Yawning animation"> | Yawning | Now and then while idle |
-| <img src="docs/pet/popcorn.gif" width="72" alt="Eating popcorn animation"> | Eating popcorn | Now and then while idle |
-| <img src="docs/pet/working.gif" width="72" alt="Typing animation"> | Typing | Editing files, running commands or starting an agent |
-| <img src="docs/pet/walk.gif" width="72" alt="Walking animation"> | Walking | Reading, searching or planning |
-| <img src="docs/pet/alert.gif" width="72" alt="Asking animation"> | Asking | A question or a plan is waiting for you |
-| <img src="docs/pet/hop.gif" width="72" alt="Hopping animation"> | Hopping | A test or check passed |
-| <img src="docs/pet/fail.gif" width="72" alt="Fail animation"> | Fail | A test or check failed |
-| <img src="docs/pet/done.gif" width="72" alt="Finished animation"> | Finished | The turn ended, with to-do steps still left |
-| <img src="docs/pet/dance.gif" width="72" alt="Dancing animation"> | Dancing | The turn ended, with every to-do step finished |
-| <img src="docs/pet/juggle.gif" width="72" alt="Juggling animation"> | Juggling | Three or more agents are running |
-| <img src="docs/pet/work-dance.gif" width="72" alt="Working animation"> | Working | Three or more agents are running, and another is starting |
-| <img src="docs/pet/scrunch.gif" width="72" alt="Scrunching animation"> | Scrunching | The chat is being compacted |
-| <img src="docs/pet/pant.gif" width="72" alt="Panting animation"> | Panting | Context is 80% full or more |
-| <img src="docs/pet/pant-walk.gif" width="72" alt="Panting walk animation"> | Panting walk | Reading, searching or planning, with context 80% full or more |
-| <img src="docs/pet/sleep.gif" width="72" alt="Sleeping animation"> | Sleeping | No activity for a minute |
+| <img src="docs/pet-card/idle.gif" width="110" alt="Live card: idle animation"> | Idle | Nothing is running |
+| <img src="docs/pet-card/yawn.gif" width="110" alt="Live card: yawning animation"> | Yawning | Now and then while idle |
+| <img src="docs/pet-card/popcorn.gif" width="110" alt="Live card: eating popcorn animation"> | Eating popcorn | Now and then while idle |
+| <img src="docs/pet-card/typing.gif" width="110" alt="Live card: typing animation"> | Typing | Editing files, running commands or starting an agent |
+| <img src="docs/pet-card/walking.gif" width="110" alt="Live card: walking animation"> | Walking | Reading, searching or planning |
+| <img src="docs/pet-card/asking.gif" width="110" alt="Live card: asking animation"> | Asking | A question or a plan is waiting for you |
+| <img src="docs/pet-card/hopping.gif" width="110" alt="Live card: hopping animation"> | Hopping | A test or check passed |
+| <img src="docs/pet-card/fail.gif" width="110" alt="Live card: fail animation"> | Fail | A test or check failed |
+| <img src="docs/pet-card/finished.gif" width="110" alt="Live card: finished animation"> | Finished | The turn ended, with to-do steps still left |
+| <img src="docs/pet-card/dancing.gif" width="110" alt="Live card: dancing animation"> | Dancing | The turn ended, with every to-do step finished |
+| <img src="docs/pet-card/juggling.gif" width="110" alt="Live card: juggling animation"> | Juggling | Three or more agents are running |
+| <img src="docs/pet-card/working.gif" width="110" alt="Live card: working animation"> | Working | Three or more agents are running, and another is starting |
+| <img src="docs/pet-card/scrunching.gif" width="110" alt="Live card: scrunching animation"> | Scrunching | The chat is being compacted |
+| <img src="docs/pet-card/panting.gif" width="110" alt="Live card: panting animation"> | Panting | Context is 80% full or more |
+| <img src="docs/pet-card/panting-walk.gif" width="110" alt="Live card: panting walk animation"> | Panting walk | Reading, searching or planning, with context 80% full or more |
+| <img src="docs/pet-card/sleeping.gif" width="110" alt="Live card: sleeping animation"> | Sleeping | No activity for a minute |
 
-Pet art and GIFs come from [glowup](https://github.com/NovusEdge/glowup) by Aliasgar Khimani, MIT licence (see `docs/pet/LICENSE-glowup.txt`).
+Pet art comes from [glowup](https://github.com/NovusEdge/glowup) by Aliasgar Khimani, MIT licence (see `docs/pet/LICENSE-glowup.txt`).
 
 ## Requirements
 
