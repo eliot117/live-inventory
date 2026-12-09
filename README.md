@@ -8,12 +8,16 @@ A Claude Code mod that adds a side pane listing what the current chat has used, 
 
 ![The Live Inventory pane scrolling through every box](docs/media/pane-tour.gif)
 
-The pane in a short demo chat: Clawd yawns and eats popcorn while idle, then the chat reads two files, looks up docs through Context7, runs a skill and starts three helpers. The pet dances when the to-do list is finished. Top and bottom of the pane:
+The pane in a short demo chat: Clawd yawns and eats popcorn while idle, then the chat reads two files, looks up docs through Context7, runs a skill and starts three helpers. The pet dances when the to-do list is finished. The first three boxes, then Agents to Commands:
 
 <p>
-  <img src="docs/media/pane-top.png" width="48%" alt="Top of the pane: live card, to-do list, context files and agents">
-  <img src="docs/media/pane-bottom.png" width="48%" alt="Bottom of the pane: connectors, plugins, skills and commands">
+  <img src="docs/media/pane-top.png" width="48%" alt="Live card, to-do list and context files">
+  <img src="docs/media/pane-bottom.png" width="48%" alt="Agents, connectors, plugins, skills and commands">
 </p>
+
+An example of the Graphify box, from a project that has a `graphify-out/graph.json`:
+
+<img src="docs/media/graphify.gif" width="600" alt="Example of the Graphify box: the project's knowledge graph with animated links">
 
 ### The live card
 
