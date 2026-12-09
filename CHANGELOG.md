@@ -1,0 +1,35 @@
+# Changelog
+
+This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
+
+## [Unreleased]
+### Added
+- Git repo, README and CHANGELOG.
+
+## [0.10.1] - 2026-12-09
+### Fixed
+- The standing pet is centred on the card. Only walking poses widen it.
+
+## [0.10.0] - 2026-12-09
+### Changed
+- The live card shows Clawd, glowup's pixel pet, in place of the Claude logo. It acts out what Claude is doing.
+
+## [0.9.1]
+### Changed
+- The Claude mark is smaller: 76 px, down from 92.
+
+## [0.8.0] - 2026-12-08
+### Added
+- Agents and Graphify boxes, the Claude logo, and one-way animations.
+
+## [0.7.0]
+### Changed
+- Plugins are red and Skills are pink. Renamed the pane to "Chat Inventory". Adjusted spacing and calmed the animation.
+
+## [0.6.0]
+### Changed
+- Real connector logos. The live card sits to the left of a wider to-do box.
+
+## [0.5.0]
+### Changed
+- Redesign: Claude colours, an icon per box, and a live animated card. Box order: to-do, context files, connectors, plugins (with what each was used for), skills, commands.

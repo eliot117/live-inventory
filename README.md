@@ -1,0 +1,74 @@
+# Chat Inventory
+
+A Claude Code mod that adds a side pane listing what the current chat has used, plus a live card showing what Claude is doing right now.
+
+## What it shows
+
+- **Live card**: Claude's current activity, acted out by Clawd, a pixel pet.
+- **To-do**: the chat's plan, as Helper Desk records it.
+- **Context files**: files Claude read. Auto-loaded files such as CLAUDE.md are marked.
+- **Connectors**: MCP servers used, with their logos.
+- **Plugins**: plugins used, and what each one was used for.
+- **Skills** and **Commands**: the skills and slash commands that ran.
+- **Agents**: the subagents this chat started.
+- **Graphify**: a summary of `graphify-out/graph.json` when the project has one.
+
+The pane opens on its own in every chat. Type `/inventory` to open it yourself.
+
+## Requirements
+
+- Claude Code with mod (function hook) support, desktop app or CLI.
+- Optional: the `mods` switchboard. It turns Chat Inventory on or off through `~/.claude/mods/switches.json`.
+
+## Install
+
+Chat Inventory is part of the local `eliot-mods` marketplace:
+
+```sh
+claude plugin marketplace add <path-to>/eliot-mods
+claude plugin install chat-inventory@eliot-mods
+```
+
+Then run `/reload-plugins` in Claude Code.
+
+**To remove it:** `claude plugin uninstall chat-inventory@eliot-mods`.
+**To turn it off without removing it:** switch it off in `/mods`.
+
+## What it can reach
+
+The mod makes no network calls. It reads:
+
+- the chat's transcript under `~/.claude/projects/`
+- `~/.claude/plugins/installed_plugins.json`
+- Helper Desk's plan file in `~/.claude/mods-state/`
+- `graphify-out/graph.json` in the project folder
+- `~/.claude/mods/switches.json`
+
+It writes only these:
+
+- `~/.claude/mods/switches.json`, when its switch changes
+- open-request files in `~/.claude/mods/`
+- an error log at `~/.claude/mods-logs/chat-inventory.log`
+
+## Development
+
+```sh
+claude plugin test .
+claude plugin validate .
+```
+
+- **Mod code**: `hooks/register.tsx`, which pulls in `art.ts`, `pet.ts`, `connectors.ts`, `agents.ts`, `graph.ts` and `platform.ts`.
+- **Connector logos**: built from `assets/src/*.svg` by `assets/build-logos.py` and `assets/build-extra-logos.py`. Don't hand-edit `hooks/logos*.ts`.
+- **Pet frames**: `hooks/pet-clawd.ts` is generated. Don't hand-edit it.
+
+Each change gets a version bump in `.claude-plugin/plugin.json` and an entry in `CHANGELOG.md`.
+
+## Credits
+
+- Original Chat Inventory: Ben AI (benai.co). Redesign and later changes: Eliot.
+- Clawd pixel pet: from the glowup project, MIT licence. Only the pet is used.
+- Connector logos belong to their owners. They are shown only to identify each service.
+
+## Licence
+
+Not chosen yet. Until a LICENSE file is added, all rights are reserved.
