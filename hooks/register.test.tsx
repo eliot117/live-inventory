@@ -66,8 +66,8 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
   })
   // What is open now: an open adds the pane, a close takes it away.
   on('ui.panes', async () => {
-    const last = opened.filter(x => x.endsWith('chat-inventory')).pop()
-    return { value: last === 'chat-inventory' ? [{ id: last, title: 'Chat Inventory', isShown: false, isFocused: false, isPlaced: true }] : [] } as never
+    const last = opened.filter(x => x.endsWith('live-inventory')).pop()
+    return { value: last === 'live-inventory' ? [{ id: last, title: 'Live Inventory', isShown: false, isFocused: false, isPlaced: true }] : [] } as never
   })
   on('ui.close', async ($, e) => {
     opened.push(`closed:${(e as { id: string }).id}`)
@@ -95,7 +95,7 @@ async function marks(ui: Ui, surface: string, kind: 'done' | 'in progress' | 'wa
   return (await ui.findAll({ type: 'Text', text: glyph })).length
 }
 
-const paneProps = { title: 'Chat Inventory', isFocused: false, bodyColumns: 48, placement: 'dock' } as never
+const paneProps = { title: 'Live Inventory', isFocused: false, bodyColumns: 48, placement: 'dock' } as never
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`lists connectors, files and skills in the pane (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -113,9 +113,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'Skill', tool_use_id: 't5', skill: 'video-prep' })
     await clock.settle()
 
-    expect(opened, 'the pane opened by itself').toContain('chat-inventory')
+    expect(opened, 'the pane opened by itself').toContain('live-inventory')
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     for (const text of ['Gmail', 'Fireflies', 'offer.md', 'video-prep', 'CLAUDE.md', 'auto', 'browser-harness', 'always loaded']) {
       expect(await ui.find({ text: new RegExp(text) }), `${text} shows`).toBeDefined()
     }
@@ -144,7 +144,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'Read', tool_use_id: 'r1', file_path: '/Users/test/.claude/skills/foo/SKILL.md' })
     await clock.settle()
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     expect(await ui.find({ text: /Gmail/ }), 'gws gmail is Gmail').toBeDefined()
     expect(await ui.find({ text: /Google Calendar/ }), 'gws calendar is Google Calendar').toBeDefined()
     expect(await ui.find({ text: /via CLI/ }), 'tagged via CLI').toBeDefined()
@@ -162,7 +162,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000b__fireflies_get_transcript', tool_use_id: 't2', transcriptId: '01M46QSH' })
     await clock.settle()
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     expect(await ui.find({ text: /search threads/ }), 'closed at first').toBeUndefined()
     await ui.press({ key: 'c:gmail' })
     expect(await ui.find({ text: /search threads/ }), 'the call shows').toBeDefined()
@@ -178,7 +178,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 
   test(`switched off in switches.json, the pane draws nothing of its own (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = { '~/.claude/mods/switches.json': JSON.stringify({ 'chat-inventory': false }) }
+    const files: Record<string, string> = { '~/.claude/mods/switches.json': JSON.stringify({ 'live-inventory': false }) }
     const opened: string[] = []
     const runs: string[][] = []
     const clock = setup(on, files, opened, runs)
@@ -188,19 +188,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
     await clock.settle()
 
-    expect(opened, 'no pane pops open while off').not.toContain('chat-inventory')
+    expect(opened, 'no pane pops open while off').not.toContain('live-inventory')
     const ran = (await $.command.run({ command: 'inventory', args: '' } as never)) as { text?: string }
-    expect(ran.text ?? '', 'the command says it is off').toContain('Chat Inventory is off')
+    expect(ran.text ?? '', 'the command says it is off').toContain('Live Inventory is off')
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     expect(await ui.find({ text: /Connectors|Gmail|Skills/ }), 'nothing of its own').toBeUndefined()
     expect(await ui.find({ text: /Turned off/ }), 'one off line').toBeDefined()
 
     // Turned back on, an open request from /mods opens the pane and is removed.
     files['~/.claude/mods/switches.json'] = '{}'
-    files['~/.claude/mods/.open-chat-inventory-sid'] = ''
+    files['~/.claude/mods/.open-live-inventory-sid'] = ''
     await clock.advance(3500)
-    expect(opened, 'the open request opened the pane').toContain('chat-inventory')
+    expect(opened, 'the open request opened the pane').toContain('live-inventory')
     expect(runs.some(r => r[0] === 'rm'), 'the request file was removed').toBe(true)
   })
 }
@@ -224,7 +224,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'mcp__00000000-0000-0000-0000-0000000000c5__do_something_new', tool_use_id: 'x1' })
     await clock.settle()
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     for (const key of ['kit', 'circle', 'apify', 'notion', 'fireflies', 'slack', 'connector']) {
       expect(await ui.find({ key: `c:${key}` }), `${key} row`).toBeDefined()
     }
@@ -244,20 +244,20 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const clock = setup(on, files, opened, [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     expect(await ui.find({ key: 'hide' }), 'a Hide button').toBeDefined()
     await ui.press({ key: 'hide' })
-    expect(JSON.parse(files[SW] ?? '{}'), 'flag written').toEqual({ 'chat-inventory:hidden': true })
-    expect(opened, 'the pane closed').toContain('closed:chat-inventory')
+    expect(JSON.parse(files[SW] ?? '{}'), 'flag written').toEqual({ 'live-inventory:hidden': true })
+    expect(opened, 'the pane closed').toContain('closed:live-inventory')
 
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
     await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
     await clock.settle()
-    expect(opened.slice(opened.indexOf('closed:chat-inventory')), 'no auto-open while hidden').not.toContain('chat-inventory')
+    expect(opened.slice(opened.indexOf('closed:live-inventory')), 'no auto-open while hidden').not.toContain('live-inventory')
   })
 
   test(`clearing the flag lets Show open the pane again (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = { [SW]: JSON.stringify({ 'chat-inventory:hidden': true }) }
+    const files: Record<string, string> = { [SW]: JSON.stringify({ 'live-inventory:hidden': true }) }
     const opened: string[] = []
     const clock = setup(on, files, opened, [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
@@ -265,16 +265,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
     await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
     await clock.settle()
-    expect(opened, 'hidden at start').not.toContain('chat-inventory')
+    expect(opened, 'hidden at start').not.toContain('live-inventory')
 
     // Show in /mods clears the flag and writes the open request.
     files[SW] = '{}'
-    files['~/.claude/mods/.open-chat-inventory-sid'] = ''
+    files['~/.claude/mods/.open-live-inventory-sid'] = ''
     await clock.advance(3500)
-    expect(opened, 'the pane opened').toContain('chat-inventory')
+    expect(opened, 'the pane opened').toContain('live-inventory')
 
     // /inventory also clears the flag.
-    files[SW] = JSON.stringify({ 'chat-inventory:hidden': true })
+    files[SW] = JSON.stringify({ 'live-inventory:hidden': true })
     await clock.advance(3500)
     await $.command.run({ command: 'inventory', args: '' } as never)
     expect(JSON.parse(files[SW] ?? '{}'), '/inventory clears the flag').toEqual({})
@@ -291,7 +291,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'Skill', tool_use_id: 's1', skill: 'video-prep' })
     await clock.settle()
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     for (const id of ['todo', 'graph']) expect(await ui.find({ key: `sec-${id}` }), `${id} has no arrow`).toBeUndefined()
     for (const id of ['files', 'connectors', 'plugins', 'skills', 'commands']) {
       expect((await ui.find({ key: `sec-${id}` }))?.text.trim() ?? '', `${id} open by default`).toBe('▼')
@@ -315,7 +315,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     for (let i = 1; i <= 14; i += 1) await call({ tool: 'Read', tool_use_id: `r${i}`, file_path: `/Users/test/x/note${i}.md` })
     await clock.settle()
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     const shown = async () => (await ui.findAll({ type: 'Text', text: /^note\d+\.md/ })).length
     // 14 read files plus CLAUDE.md: 15 in all, 10 shown.
     expect(await shown(), 'ten note rows at most').toBeLessThanOrEqual(10)
@@ -353,9 +353,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
       ],
     })
     await clock.settle()
-    expect(opened.filter(id => id === 'chat-inventory').length, 'a plan alone opens nothing more').toBe(1)
+    expect(opened.filter(id => id === 'live-inventory').length, 'a plan alone opens nothing more').toBe(1)
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     if (surface === 'desktop') expect((await titleRows(ui)).some(r => r.props.alt === 'To-do box'), 'heading').toBe(true)
     else expect(await ui.find({ text: /^To-do$/ }), 'heading').toBeDefined()
     if (surface === 'desktop') expect((await titleRows(ui)).some(r => String(r.props.source).includes('>1 of 3</text>')), 'count on the right').toBe(true)
@@ -399,7 +399,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     await clock.advance(3500)
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     if (surface === 'desktop') expect((await titleRows(ui)).some(r => String(r.props.source).includes('>2 of 4</text>')), 'count').toBe(true)
     else expect(await ui.find({ type: 'Text', text: /^2 of 4$/ }), 'count').toBeDefined()
     if (surface === 'desktop') expect(String((await ui.findAll({ type: 'Svg' })).find(s => /Churn check/.test(String(s.props.alt)))?.props.source), 'title sized like the steps').toContain('font-size="16"')
@@ -427,7 +427,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'Read', tool_use_id: 'r1', file_path: '/Users/test/x/offer.md' })
     await clock.settle()
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     const empty = await ui.find({ type: 'Text', text: /^No to-do list yet\./ })
     expect(empty, 'the empty line').toBeDefined()
     expect(empty?.props.dimColor, 'dim').toBe(true)
@@ -443,7 +443,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const clock = setup(on, {}, opened, [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
-    const opens = () => opened.filter(id => id === 'chat-inventory').length
+    const opens = () => opened.filter(id => id === 'live-inventory').length
     const run = () => $.turn.start({ turnId: 'r', text: 'hi' } as never)
     expect(opens(), 'a new chat opens it').toBe(1)
 
@@ -451,7 +451,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(opens(), 'still open behind another tab: not brought forward').toBe(1)
 
-    opened.push('closed:chat-inventory') // the person closes it
+    opened.push('closed:live-inventory') // the person closes it
     await run()
     await clock.settle()
     expect(opens(), 'closed: the next run opens it again').toBe(2)
@@ -467,7 +467,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await call({ tool: 'Agent', tool_use_id: 'h1', subagent_type: 'automode:explorer' })
     await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 'h2', query: 'x' })
     await clock.settle()
-    expect(opened.filter(id => id === 'chat-inventory').length, 'the chat start and /inventory only').toBe(2)
+    expect(opened.filter(id => id === 'live-inventory').length, 'the chat start and /inventory only').toBe(2)
   })
 }
 
@@ -479,7 +479,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const clock = setup(on, {}, [], [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     const heads = await ui.findAll({ type: 'Text', text: /^(To-do|Context files|Agents|Connectors|Plugins|Skills|Commands|Graphify)$/ })
     const names = surface === 'desktop' ? (await titleRows(ui)).map(r => String(r.props.alt).replace(/ box.*$/, '')) : heads.map(h => h.text)
     expect(names, 'order').toEqual(['To-do', 'Context files', 'Agents', 'Connectors', 'Plugins', 'Skills', 'Commands', 'Graphify'])
@@ -499,7 +499,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.command.run({ command: 'automode:usage', args: '' } as never)
     await clock.settle()
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     for (const text of [/^automode$/, /^apify$/, /^helper-desk$/]) expect(await ui.find({ text }), `${text} listed`).toBeDefined()
     expect(await ui.find({ text: /skill run/ }), 'the plugin skill').toBeDefined()
     expect(await ui.find({ text: /helper explorer/ }), 'the plugin helper').toBeDefined()
@@ -523,7 +523,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.command.run({ command: 'handoff-mod', args: '' } as never)
     await $.command.run({ command: 'inventory', args: '' } as never)
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     expect(await ui.find({ text: /^\/compact/ }), '/compact listed').toBeDefined()
     expect(await ui.find({ text: /built in/ }), 'source shown').toBeDefined()
     expect(await ui.find({ text: /^×2/ }), 'run twice').toBeDefined()
@@ -543,7 +543,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const pending = call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 'g1', query: 'invoice' })
     await clock.settle()
 
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     if (surface === 'desktop') {
       const words = (await ui.findAll({ type: 'Svg' })).find(s => /^Using Gmail/.test(String(s.props.alt)))
       expect(words, 'the card has no action text').toBeUndefined()
@@ -581,7 +581,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await call({ tool: `mcp__0000000${i}-0000-0000-0000-00000000000c__${tool}`, tool_use_id: `n${i}` })
     }
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     const names = ['ClickUp', 'Zapier', 'Exa', 'Context7', 'Graphify', 'Firecrawl']
     for (const name of names) expect(await ui.find({ text: new RegExp(name) }), `${name} named`).toBeDefined()
     expect(await ui.find({ text: /^Connector$/ }), 'none left generic').toBeUndefined()
@@ -597,7 +597,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const clock = setup(on, {}, [], [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     const boxes = await ui.findAll({ type: 'Box' })
     const lead = boxes.find(b => b.key === 'lead')
     const card = boxes.find(b => b.key === 'now')
@@ -620,7 +620,7 @@ test('Windows paths: a SKILL.md is a skill and temp files are not context', { ti
   await call({ tool: 'Read', tool_use_id: 'w2', file_path: 'C:\\Users\\t\\AppData\\Local\\Temp\\claude\\scratch.txt' })
   await call({ tool: 'Read', tool_use_id: 'w3', file_path: 'C:\\Users\\t\\notes\\plan.md' })
   await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'desktop', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'desktop', component: 'Pane', requestId: 'live-inventory', props: paneProps })
   expect(await ui.find({ text: /winskill/ }), 'listed as a skill').toBeDefined()
   expect(await ui.find({ text: /SKILL\.md|scratch\.txt/ }), 'neither is a context file').toBeUndefined()
   expect(await ui.find({ text: /^plan\.md/ }), 'the real file, by its name').toBeDefined()
@@ -634,7 +634,7 @@ test('starting again does not double the to-do list', { timeoutMs: 30000 }, asyn
   await clock.settle()
   await $.session.start(start)
   await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'terminal', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
   expect(await ui.find({ text: /0 of 1/ }), 'still one step').toBeDefined()
 })
 
@@ -645,7 +645,7 @@ test("a helper's call does not leave the card thinking", { timeoutMs: 30000 }, a
   const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
   await call({ tool: 'Read', tool_use_id: 'h1', agentId: 'a1', file_path: '/Users/test/x/a.md' })
   await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'terminal', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
   expect(await ui.find({ text: /^○$/ }), 'the card is idle').toBeDefined()
 })
 
@@ -666,7 +666,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
     await call({ tool: 'mcp__ccd_session__start_session', tool_use_id: 's1', title: 'Fix the docs', initiation: 'user_asked' })
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     if (surface === 'desktop') {
       const svgs = await ui.findAll({ type: 'Svg' })
       const bands = svgs.filter(s => /viewBox="0 (0|40|80|120) \d+ 40"/.test(String(s.props.source)))
@@ -691,7 +691,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     on('fs.stat', async () => ({ value: { size: graph.length, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     if (surface === 'desktop') expect((await titleRows(ui)).some(r => /3 nodes . 2 links/.test(String(r.props.source))), 'counts').toBe(true)
     else expect(await ui.find({ text: /3 nodes . 2 links/ }), 'counts').toBeDefined()
     if (surface === 'desktop') {
@@ -724,7 +724,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     on('fs.stat', async () => ({ value: { size: lines.length, mtimeMs: 1, kind: 'file', isLink: false } }) as never)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     if (surface === 'desktop') {
       const drawn = (await ui.findAll({ type: 'Svg' })).find(x => x.props.alt === 'Mods "manager"')
       expect(drawn, 'the name the person gave wins').toBeDefined()
@@ -753,7 +753,7 @@ test('the pixel pet and the to-do spinner run in a frame that a redraw leaves al
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
   await clock.settle()
   const look = async () => {
-    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'desktop', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'desktop', component: 'Pane', requestId: 'live-inventory', props: paneProps })
     const all = await ui.findAll({ type: 'Svg' })
     const found = ['Pixel pet: walk', 'in progress'].map(alt => all.find(s => s.props.alt === alt)?.props)
     await ui.unmount()

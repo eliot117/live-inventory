@@ -14,10 +14,10 @@ import { LOGOS as MAIN_LOGOS } from './logos'
 import { EXTRA_LOGOS } from './logos-extra'
 
 const LOGOS = { ...MAIN_LOGOS, ...EXTRA_LOGOS }
-const PLUGIN = 'chat-inventory'
-const NAME = 'chat-inventory'
-const PANE = 'chat-inventory'
-const TITLE = 'Chat Inventory'
+const PLUGIN = 'live-inventory'
+const NAME = 'live-inventory'
+const PANE = 'live-inventory'
+const TITLE = 'Live Inventory'
 const MAX_ROWS = 40
 const MAX_CALLS = 60
 // Context files show in a window this many rows tall; Up and Down move it.
@@ -49,24 +49,24 @@ const OPEN_PX = 96
 const FOLD_PAD = '  '
 const NO_FOLD: ReadonlySet<string> = new Set(['todo', 'graph'])
 const IDLE: Live = { working: false, running: [] }
-const liveAtom = atom({ plugin: 'chat-inventory', key: 'live' } as const, IDLE)
-const inv = atom({ plugin: 'chat-inventory', key: 'inv' } as const, EMPTY)
+const liveAtom = atom({ plugin: 'live-inventory', key: 'live' } as const, IDLE)
+const inv = atom({ plugin: 'live-inventory', key: 'inv' } as const, EMPTY)
 const NO_STEPS: Plan = { title: '', steps: [], updatedAt: 0 }
-const planAtom = atom({ plugin: 'chat-inventory', key: 'plan' } as const, NO_STEPS)
-const teamAtom = atom({ plugin: 'chat-inventory', key: 'team' } as const, NO_TEAM)
-const graphAtom = atom({ plugin: 'chat-inventory', key: 'graph' } as const, NO_GRAPH)
-const titleAtom = atom({ plugin: 'chat-inventory', key: 'title' } as const, '')
-const openKey = atom({ plugin: 'chat-inventory', key: 'open' } as const, '')
-const offAtom = atom({ plugin: 'chat-inventory', key: 'off' } as const, false)
+const planAtom = atom({ plugin: 'live-inventory', key: 'plan' } as const, NO_STEPS)
+const teamAtom = atom({ plugin: 'live-inventory', key: 'team' } as const, NO_TEAM)
+const graphAtom = atom({ plugin: 'live-inventory', key: 'graph' } as const, NO_GRAPH)
+const titleAtom = atom({ plugin: 'live-inventory', key: 'title' } as const, '')
+const openKey = atom({ plugin: 'live-inventory', key: 'open' } as const, '')
+const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
 // Sections the person closed, and the first context file row shown. Kept per chat in $.state.
-const foldedAtom = atom({ plugin: 'chat-inventory', key: 'folded' } as const, [] as string[])
-const lappedAtom = atom({ plugin: 'chat-inventory', key: 'lapped' } as const, 0)
+const foldedAtom = atom({ plugin: 'live-inventory', key: 'folded' } as const, [] as string[])
+const lappedAtom = atom({ plugin: 'live-inventory', key: 'lapped' } as const, 0)
 // The pixel pet's moments: when a turn ended, a test ran, the chat was compacted, and the last activity.
 // `tick` only moves to redraw the card when a timed pose (hop, done, sleep...) runs out.
 type PetState = { doneAt: number; allDone: boolean; danced: string; testAt: number; testOk: boolean; compactAt: number; actAt: number; ctx: number; tick: number }
 const NO_PET: PetState = { doneAt: 0, allDone: false, danced: '', testAt: 0, testOk: true, compactAt: 0, actAt: 0, ctx: 0, tick: 0 }
-const petAtom = atom({ plugin: 'chat-inventory', key: 'pet' } as const, NO_PET)
-const fileTopAtom = atom({ plugin: 'chat-inventory', key: 'fileTop' } as const, 0)
+const petAtom = atom({ plugin: 'live-inventory', key: 'pet' } as const, NO_PET)
+const fileTopAtom = atom({ plugin: 'live-inventory', key: 'fileTop' } as const, 0)
 
 // The app's own helper tools are not connectors the person added: they never open the pane.
 const APP_TOOL = /^mcp__(ccd_[a-z_]+|helper-desk|terminal|visualize)__/
@@ -105,7 +105,7 @@ let claudeDir = ''
 const MAX_FILES = 300
 let seq = 0
 let off = false
-// "chat-inventory:hidden": true in switches.json closes the pane and stops it opening by itself.
+// "live-inventory:hidden": true in switches.json closes the pane and stops it opening by itself.
 let hidden = false
 let switchTimer: unknown
 const seen = new Set<string>()
@@ -946,11 +946,11 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'inventory' }, async $ => {
-    if (off) return { text: 'Chat Inventory is off. Turn it on with /mods.' }
+    if (off) return { text: 'Live Inventory is off. Turn it on with /mods.' }
     if (hidden) await setHidden($, false)
     await openPane($)
     void loadMemoryFiles($).catch(err => logError($, 'memory', err))
-    return { text: 'Opened the Chat Inventory pane.' }
+    return { text: 'Opened the Live Inventory pane.' }
   })
 
   // Every slash command, counted as it starts.
@@ -1066,31 +1066,31 @@ export const register: Register = on => {
 
   // A press on a connector logo opens its call list; a second press closes it.
   for (const key of KNOWN_KEYS) {
-    on('ui.press', { plugin: 'chat-inventory', element: `c:${key}` }, async ($, e) => {
+    on('ui.press', { plugin: 'live-inventory', element: `c:${key}` }, async ($, e) => {
       await togglePress($, e.element)
       return { element: e.element }
     })
   }
   // The arrow on each section header opens or closes it.
   for (const id of SECTIONS) {
-    on('ui.press', { plugin: 'chat-inventory', element: `sec-${id}` }, async ($, e) => {
+    on('ui.press', { plugin: 'live-inventory', element: `sec-${id}` }, async ($, e) => {
       await toggleSection($, id)
       return { element: e.element }
     })
   }
-  on('ui.press', { plugin: 'chat-inventory', element: 'files-up' }, async ($, e) => {
+  on('ui.press', { plugin: 'live-inventory', element: 'files-up' }, async ($, e) => {
     await moveFiles($, -FILE_STEP)
     return { element: e.element }
   })
-  on('ui.press', { plugin: 'chat-inventory', element: 'files-down' }, async ($, e) => {
+  on('ui.press', { plugin: 'live-inventory', element: 'files-down' }, async ($, e) => {
     await moveFiles($, FILE_STEP)
     return { element: e.element }
   })
 
-  on('ui.press', { plugin: 'chat-inventory', element: 'hide' }, async ($, e) => {
+  on('ui.press', { plugin: 'live-inventory', element: 'hide' }, async ($, e) => {
     await setHidden($, true)
     try {
-      $.ui.toast('Chat Inventory hidden. Type /inventory or open /mods to show it.')
+      $.ui.toast('Live Inventory hidden. Type /inventory or open /mods to show it.')
     } catch {
       // The toast is only a hint.
     }
@@ -1098,7 +1098,7 @@ export const register: Register = on => {
   })
 
   // Connectors with no known key (an unmapped server).
-  on('ui.press', { plugin: 'chat-inventory' }, async ($, e, next) => {
+  on('ui.press', { plugin: 'live-inventory' }, async ($, e, next) => {
     if (e.element.startsWith('agent-open-')) {
       await openDesk($)
       return next(e)

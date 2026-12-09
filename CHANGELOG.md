@@ -2,7 +2,9 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.11.0] - 2026-12-09
+### Changed
+- Renamed from Chat Inventory to Live Inventory (plugin id `live-inventory`), because another mod already uses the Chat Inventory name. The `/inventory` command is unchanged.
 ### Added
 - Git repo, README and CHANGELOG.
 - `homepage`, `repository` and `keywords` in plugin.json.

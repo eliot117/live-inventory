@@ -117,7 +117,7 @@ export type Plan = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'chat-inventory': {
+    'live-inventory': {
       inv: Inventory
       /** The to-do list shown at the top of the pane. */
       plan: Plan

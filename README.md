@@ -1,4 +1,6 @@
-# Chat Inventory
+# Live Inventory
+
+*Formerly Chat Inventory.*
 
 A Claude Code mod that adds a side pane listing what the current chat has used, plus a live card showing what Claude is doing right now.
 
@@ -18,20 +20,20 @@ The pane opens on its own in every chat. Type `/inventory` to open it yourself.
 ## Requirements
 
 - Claude Code with mod (function hook) support, desktop app or CLI.
-- Optional: the `mods` switchboard. It turns Chat Inventory on or off through `~/.claude/mods/switches.json`.
+- Optional: the `mods` switchboard. It turns Live Inventory on or off through `~/.claude/mods/switches.json`.
 
 ## Install
 
-Chat Inventory is part of the local `eliot-mods` marketplace:
+Live Inventory is part of the local `eliot-mods` marketplace:
 
 ```sh
 claude plugin marketplace add <path-to>/eliot-mods
-claude plugin install chat-inventory@eliot-mods
+claude plugin install live-inventory@eliot-mods
 ```
 
 Then run `/reload-plugins` in Claude Code.
 
-**To remove it:** `claude plugin uninstall chat-inventory@eliot-mods`.
+**To remove it:** `claude plugin uninstall live-inventory@eliot-mods`.
 **To turn it off without removing it:** switch it off in `/mods`.
 
 ## What it can reach
@@ -48,7 +50,7 @@ It writes only these:
 
 - `~/.claude/mods/switches.json`, when its switch changes
 - open-request files in `~/.claude/mods/`
-- an error log at `~/.claude/mods-logs/chat-inventory.log`
+- an error log at `~/.claude/mods-logs/live-inventory.log`
 
 ## Development
 
@@ -65,7 +67,7 @@ Each change gets a version bump in `.claude-plugin/plugin.json` and an entry in 
 
 ## Credits
 
-- Original Chat Inventory: Ben AI (benai.co). Redesign and later changes: Eliot.
+- Based on Chat Inventory by Ben AI (benai.co). Redesign, rename and later changes: Eliot.
 - Clawd pixel pet: from the glowup project, MIT licence. Only the pet is used.
 - Connector logos belong to their owners. They are shown only to identify each service.
 
