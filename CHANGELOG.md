@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.11.1] - 2026-12-09
+### Changed
+- The Agents box icon is now a filled pixel critter (eyes cut out), in the box header and on the live card.
+
 ## [0.11.0] - 2026-12-09
 ### Changed
 - Renamed from Chat Inventory to Live Inventory (plugin id `live-inventory`), because another mod already uses the Chat Inventory name. The `/inventory` command is unchanged.

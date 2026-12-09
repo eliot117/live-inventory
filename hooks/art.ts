@@ -82,9 +82,20 @@ const line = (d: string, color: string, width = 2) =>
 const graphLogo = (x: number, y: number, size: number) =>
   EXTRA_LOGOS.graphify!.svg.replace('width="32" height="32">', `x="${x}" y="${y}" width="${size}" height="${size}">`)
 
+/**
+ * The Agents icon: a filled pixel critter, 16 x 10 cells, eyes cut out so the tile shows through.
+ * Arms are separate blocks (not overlapping the body) so evenodd only punches the eyes.
+ */
+const CRITTER =
+  'M2 0h12v8H2z M0 4h2v2H0z M14 4h2v2h-2z M4 2h1v2H4z M11 2h1v2h-1z M3 8h1v2H3z M5 8h1v2H5z M10 8h1v2h-1z M12 8h1v2h-1z'
+const critterAt = (x: number, y: number, size: number, color: string) =>
+  `<g transform="translate(${x} ${y}) scale(${size / 24}) translate(0 4.5) scale(1.5)" shape-rendering="crispEdges"><path d="${CRITTER}" fill="${color}" fill-rule="evenodd"/></g>`
+
 const iconAt = (id: SectionId | ItemKind, x: number, y: number, size: number, color: string, width = 2) =>
   id === 'graph'
     ? graphLogo(x, y, size)
+    : id === 'agents'
+    ? critterAt(x, y, size, color)
     : `<g transform="translate(${x} ${y}) scale(${size / 24})${id === 'plugins' ? ' rotate(45 12 12)' : ''}">${line(PATHS[id], color, width)}</g>`
 
 /** One lap or sweep takes this long, everywhere. */

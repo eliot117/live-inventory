@@ -1,6 +1,6 @@
 {
   "name": "live-inventory",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Side pane: to-do, context files, connectors, plugins, skills and commands this chat used, with a live card of what Claude is doing",
   "author": {
     "name": "Ben AI",
