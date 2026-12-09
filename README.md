@@ -19,9 +19,9 @@ The pane in a demo chat that read four files, used Context7 and ran a subagent. 
 
 The card shows what Claude is doing. The bar sweeps while tools run, and each counter lights up when its box is in use.
 
-| Working | Juggling agents | Done | Asleep |
+| Asleep | Working | Juggling agents | Done |
 |---|---|---|---|
-| <img src="docs/media/card-working.gif" width="170" alt="Live card while Claude works"> | <img src="docs/media/card-juggle.gif" width="170" alt="Live card while agents run"> | <img src="docs/media/card-done.gif" width="170" alt="Live card when a step is done"> | <img src="docs/media/card-sleep.gif" width="170" alt="Live card when the chat is quiet"> |
+| <img src="docs/media/card-sleep.gif" width="170" alt="Live card when the chat is quiet"> | <img src="docs/media/card-working.gif" width="170" alt="Live card while Claude works"> | <img src="docs/media/card-juggle.gif" width="170" alt="Live card while agents run"> | <img src="docs/media/card-done.gif" width="170" alt="Live card when a step is done"> |
 
 ### Box headers
 
@@ -46,21 +46,21 @@ The pane opens on its own in every chat. Type `/inventory` to open it yourself.
 
 The live card's pet changes animation with what is happening in the chat.
 
-| Animation | When it plays |
-|---|---|
-| <img src="docs/pet/idle.gif" width="72" alt="Idle animation"> | Nothing is running |
-| <img src="docs/pet/working.gif" width="72" alt="Working animation"> | Writing: editing files, running commands or starting an agent |
-| <img src="docs/pet/walk.gif" width="72" alt="Walking animation"> | Reading, searching or planning |
-| <img src="docs/pet/alert.gif" width="72" alt="Alert animation"> | Asking: a question or a plan is waiting for you |
-| <img src="docs/pet/hop.gif" width="72" alt="Hop animation"> | A test or check passed |
-| <img src="docs/pet/fail.gif" width="72" alt="Fail animation"> | A test or check failed |
-| <img src="docs/pet/done.gif" width="72" alt="Done animation"> | The turn ended, with to-do steps still left |
-| <img src="docs/pet/dance.gif" width="72" alt="Dance animation"> | The turn ended, with every to-do step finished |
-| <img src="docs/pet/juggle.gif" width="72" alt="Juggle animation"> | Three or more agents are running |
-| <img src="docs/pet/work-dance.gif" width="72" alt="Work-dance animation"> | Three or more agents are running, and another is starting |
-| <img src="docs/pet/scrunch.gif" width="72" alt="Scrunch animation"> | The chat is being compacted |
-| <img src="docs/pet/pant.gif" width="72" alt="Pant animation"> | Context is 80% full or more |
-| <img src="docs/pet/sleep.gif" width="72" alt="Sleep animation"> | No activity for a minute |
+| Showing | Animation | When it plays |
+|---|---|---|
+| <img src="docs/pet/idle.gif" width="72" alt="Idle animation"> | Idle | Nothing is running |
+| <img src="docs/pet/working.gif" width="72" alt="Working animation"> | Working | Writing: editing files, running commands or starting an agent |
+| <img src="docs/pet/walk.gif" width="72" alt="Walking animation"> | Walking | Reading, searching or planning |
+| <img src="docs/pet/alert.gif" width="72" alt="Alert animation"> | Alert | Asking: a question or a plan is waiting for you |
+| <img src="docs/pet/hop.gif" width="72" alt="Hop animation"> | Hop | A test or check passed |
+| <img src="docs/pet/fail.gif" width="72" alt="Fail animation"> | Fail | A test or check failed |
+| <img src="docs/pet/done.gif" width="72" alt="Done animation"> | Done | The turn ended, with to-do steps still left |
+| <img src="docs/pet/dance.gif" width="72" alt="Dance animation"> | Dance | The turn ended, with every to-do step finished |
+| <img src="docs/pet/juggle.gif" width="72" alt="Juggle animation"> | Juggle | Three or more agents are running |
+| <img src="docs/pet/work-dance.gif" width="72" alt="Work-dance animation"> | Work-dance | Three or more agents are running, and another is starting |
+| <img src="docs/pet/scrunch.gif" width="72" alt="Scrunch animation"> | Scrunch | The chat is being compacted |
+| <img src="docs/pet/pant.gif" width="72" alt="Pant animation"> | Pant | Context is 80% full or more |
+| <img src="docs/pet/sleep.gif" width="72" alt="Sleep animation"> | Sleep | No activity for a minute |
 
 Pet art and GIFs come from [glowup](https://github.com/NovusEdge/glowup) by Aliasgar Khimani, MIT licence (see `docs/pet/LICENSE-glowup.txt`).
 
