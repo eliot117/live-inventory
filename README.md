@@ -17,6 +17,20 @@ A Claude Code mod that adds a side pane listing what the current chat has used, 
 
 The pane opens on its own in every chat. Type `/inventory` to open it yourself.
 
+## Clawd, the pixel pet
+
+The live card's pet acts out what Claude is doing: it works while tools run, hops when a step finishes, juggles when several agents run, pants when context is nearly full, and falls asleep when the chat goes quiet.
+
+| <img src="docs/pet/idle.gif" width="96" alt="Idle"> | <img src="docs/pet/working.gif" width="96" alt="Working"> | <img src="docs/pet/walk.gif" width="96" alt="Walking"> | <img src="docs/pet/hop.gif" width="96" alt="Hop"> |
+|---|---|---|---|
+| Idle | Working | Walking | Hop |
+| <img src="docs/pet/alert.gif" width="96" alt="Needs you"> | <img src="docs/pet/done.gif" width="96" alt="Done"> | <img src="docs/pet/sleep.gif" width="96" alt="Asleep"> | <img src="docs/pet/fail.gif" width="96" alt="Failed"> |
+| Needs you | Done | Asleep | Failed |
+| <img src="docs/pet/juggle.gif" width="96" alt="Juggling agents"> | <img src="docs/pet/pant.gif" width="96" alt="Context nearly full"> | <img src="docs/pet/scrunch.gif" width="96" alt="Scrunch"> | <img src="docs/pet/dance.gif" width="96" alt="Dance"> |
+| Juggling agents | Context nearly full | Scrunch | Dance |
+
+Pet art and GIFs come from [glowup](https://github.com/NovusEdge/glowup) by Aliasgar Khimani, MIT licence (see `docs/pet/LICENSE-glowup.txt`).
+
 ## Requirements
 
 - Claude Code with mod (function hook) support, desktop app or CLI.
