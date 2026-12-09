@@ -39,7 +39,7 @@ export const KIND_GLYPH: Record<ItemKind, string> = { skill: '‚ú¶', command: '‚å
 // 24 by 24 line icons.
 const PATHS: Record<SectionId | ItemKind, string> = {
   todo: 'M3 6l2 2 4-4M3 16l2 2 4-4M13 7h8M13 17h8',
-  files: 'M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7',
+  files: 'M4 20a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3.6q1.2 0 1.9 1l1 1.4q.6.6 1.5.6H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2z',
   // Connectors, plugins and skills follow the icons in the Claude app's sidebar.
   connectors: 'M4 6h7v7h7v7H4zM4 13h7v7M15 3h6v6h-6z',
   plugins: 'M9 2.5V8M15 2.5V8M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v5',

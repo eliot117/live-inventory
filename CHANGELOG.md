@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.11.2] - 2026-12-09
+### Changed
+- The Context files box icon is now a soft outlined folder (rounded corners, curved tab).
+
 ## [0.11.1] - 2026-12-09
 ### Changed
 - The Agents box icon is now a filled pixel critter (eyes cut out), in the box header and on the live card.
