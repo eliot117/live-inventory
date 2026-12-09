@@ -6,6 +6,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and 
 ### Added
 - README screenshots and short clips: the pane, the live card and the box headers (in `docs/media/`).
 - README pet table: each animation with when it plays.
+- Pane tour clip and the two pane stills re-recorded from a new demo chat (idle yawn and popcorn, all boxes in use, three helpers).
 
 ## [0.11.3] - 2026-12-09
 ### Changed

@@ -8,11 +8,11 @@ A Claude Code mod that adds a side pane listing what the current chat has used, 
 
 ![The Live Inventory pane scrolling through every box](docs/media/pane-tour.gif)
 
-The pane in a demo chat that read four files, used Context7 and ran a subagent. Top and bottom of the pane:
+The pane in a short demo chat: Clawd yawns and eats popcorn while idle, then the chat reads two files, looks up docs through Context7, runs a skill and starts three helpers. The pet dances when the to-do list is finished. Top and bottom of the pane:
 
 <p>
   <img src="docs/media/pane-top.png" width="48%" alt="Top of the pane: live card, to-do list, context files and agents">
-  <img src="docs/media/pane-bottom.png" width="48%" alt="Bottom of the pane: agents, connectors, plugins, skills, commands and Graphify">
+  <img src="docs/media/pane-bottom.png" width="48%" alt="Bottom of the pane: connectors, plugins, skills and commands">
 </p>
 
 ### The live card
