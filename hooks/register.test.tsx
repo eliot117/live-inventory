@@ -1,0 +1,818 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
+
+import { NO_TEAM, treeOf, treeSvg, withAgent, withSession } from './agents'
+import { progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset } from './art'
+const MEMORY = [
+  { path: '/Users/test/vault/CLAUDE.md', type: 'Project', tokens: 500 },
+  { path: '/Users/test/dev/browser-harness/SKILL.md', type: 'User', tokens: 300 },
+]
+
+/**
+ * The fake disk's key for a path. The mod finds the home folder as the part of its own folder before
+ * /.claude/ (the whole folder when run from anywhere else), so everything under home/.claude/ is keyed
+ * as ~/.claude/... and the tests pass wherever the package sits.
+ */
+const disk = (path: string) => {
+  const p = path.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')
+  const at = p.indexOf('/.claude/')
+  return at === -1 ? p : `~${p.slice(at)}`
+}
+
+/** Mocks every $ call the mod makes. `files` is the fake disk. */
+type Cmd = { name: string; description: string; source: string; plugin?: string }
+
+function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][], commands: Cmd[] = [], gate?: Promise<void>, history: unknown[] = []) {
+  on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
+  on('command.register', async () => ({ value: undefined }) as never)
+  on('command.list', async () => ({ value: commands }) as never)
+  on('command.run', async () => ({}) as never)
+  const clock = mock.clock(on, { now: 1_000_000 })
+  on('session.id', async () => ({ value: 'sid' }) as never)
+  on('session.cwd', async () => ({ value: '/Users/test/vault' }) as never)
+  on('session.messages', async () => ({ value: history }) as never)
+  on('session.usage', async () =>
+    ({
+      value: {
+        context: {
+          tokens: 1000,
+          window: 1_000_000,
+          breakdown: {
+            memoryFiles: MEMORY,
+            skills: { totalSkills: 1, includedSkills: 1, tokens: 10, skillFrontmatter: [{ name: 'video-prep', source: 'userSettings', tokens: 10 }] },
+          },
+        },
+      },
+    }) as never,
+  )
+  on('fs.exists', async ($, e) => ({ value: disk((e as { path: string }).path) in files }) as never)
+  on('fs.read', async ($, e) => ({ value: files[disk((e as { path: string }).path)] ?? '' }) as never)
+  on('fs.write', async ($, e) => {
+    const { path, text } = e as { path: string; text: string }
+    files[disk(path)] = text
+    return { value: undefined } as never
+  })
+  on('process.run', async ($, e) => {
+    const argv = [...(e as { argv: readonly string[] }).argv]
+    runs.push(argv)
+    if (argv[0] === 'rm') delete files[disk(argv[2]!)]
+    return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+  })
+  on('ui.invalidate', async () => ({ value: undefined }) as never)
+  on('ui.open', async ($, e) => {
+    opened.push((e as { id: string }).id)
+    return { value: { id: (e as { id: string }).id } } as never
+  })
+  // What is open now: an open adds the pane, a close takes it away.
+  on('ui.panes', async () => {
+    const last = opened.filter(x => x.endsWith('chat-inventory')).pop()
+    return { value: last === 'chat-inventory' ? [{ id: last, title: 'Chat Inventory', isShown: false, isFocused: false, isPlaced: true }] : [] } as never
+  })
+  on('ui.close', async ($, e) => {
+    opened.push(`closed:${(e as { id: string }).id}`)
+    return { value: undefined } as never
+  })
+  on('ui.toast', async () => ({ value: undefined }) as never)
+  on('tool.call', async () => {
+    if (gate) await gate
+    return { result: 'ok' } as never
+  })
+  return clock
+}
+
+type Ui = { findAll: (q: Record<string, unknown>) => Promise<Array<{ props: Record<string, unknown>; text?: string }>> }
+
+/** How many to-do marks of one kind show: drawn icons in the app, glyphs in the terminal. */
+// A box's title row is a drawing in the app and plain text in the terminal.
+async function titleRows(ui: Ui) {
+  return (await ui.findAll({ type: 'Svg' })).filter(s => /^[A-Z].* box(, in use)?$/.test(String(s.props.alt)))
+}
+
+async function marks(ui: Ui, surface: string, kind: 'done' | 'in progress' | 'waiting') {
+  if (surface === 'desktop') return (await ui.findAll({ type: 'Svg' })).filter(s => s.props.alt === kind).length
+  const glyph = kind === 'done' ? /^✓$/ : kind === 'in progress' ? /^●$/ : /^○$/
+  return (await ui.findAll({ type: 'Text', text: glyph })).length
+}
+
+const paneProps = { title: 'Chat Inventory', isFocused: false, bodyColumns: 48, placement: 'dock' } as never
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`lists connectors, files and skills in the pane (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const opened: string[] = []
+    const clock = setup(on, {}, opened, [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+
+    // A loose signature: the full tool-input union is too heavy for tsc here.
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
+    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't2', query: 'offer 2' })
+    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000b__fireflies_get_transcript', tool_use_id: 't3', transcriptId: 'x' })
+    await call({ tool: 'Read', tool_use_id: 't4', file_path: '/Users/test/x/offer.md' })
+    await call({ tool: 'Skill', tool_use_id: 't5', skill: 'video-prep' })
+    await clock.settle()
+
+    expect(opened, 'the pane opened by itself').toContain('chat-inventory')
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    for (const text of ['Gmail', 'Fireflies', 'offer.md', 'video-prep', 'CLAUDE.md', 'auto', 'browser-harness', 'always loaded']) {
+      expect(await ui.find({ text: new RegExp(text) }), `${text} shows`).toBeDefined()
+    }
+    expect(await ui.find({ text: /SKILL\.md/ }), 'a SKILL.md is not a context file').toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /None used yet/ }), 'no empty box').toBeUndefined()
+    expect(await ui.find({ text: /Slack/ }), 'an unused connector does not show').toBeUndefined()
+    if (surface === 'desktop') {
+      const logos = (await ui.findAll({ type: 'Svg' })).filter(l => /, \d+ calls?$/.test(String(l.props.alt)))
+      expect(logos.length, 'one logo per connector').toBe(2)
+      expect(String(logos.find(l => String(l.props.alt).startsWith('Gmail'))?.props.alt), 'Gmail badge').toContain('2 calls')
+      expect(String(logos.find(l => String(l.props.alt).startsWith('Fireflies'))?.props.source), 'a real logo').toContain('<svg')
+    } else {
+      expect(await ui.find({ type: 'Text', text: /^2 calls$/ }), 'Gmail has two calls').toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /^1 call$/ }), 'Fireflies has one call').toBeDefined()
+    }
+  })
+
+  test(`a gws Bash call is a CLI connector; a SKILL.md read is a skill (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'Bash', tool_use_id: 'b1', command: `cd ~; gws gmail users messages list --params '{"userId":"me","q":"from:sam"}'` })
+    await call({ tool: 'Bash', tool_use_id: 'b2', command: `cd ~ && gws calendar events list --params '{"calendarId":"primary"}'` })
+    await call({ tool: 'Bash', tool_use_id: 'b3', command: 'echo gwsx; ls ~/gws' })
+    await call({ tool: 'Read', tool_use_id: 'r1', file_path: '/Users/test/.claude/skills/foo/SKILL.md' })
+    await clock.settle()
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    expect(await ui.find({ text: /Gmail/ }), 'gws gmail is Gmail').toBeDefined()
+    expect(await ui.find({ text: /Google Calendar/ }), 'gws calendar is Google Calendar').toBeDefined()
+    expect(await ui.find({ text: /via CLI/ }), 'tagged via CLI').toBeDefined()
+    expect(await ui.find({ text: /Google Workspace/ }), 'gwsx is not gws').toBeUndefined()
+    expect(await ui.find({ text: /^\/?foo$|foo/ }), 'the skill is named for its folder').toBeDefined()
+    expect(await ui.find({ text: /SKILL\.md/ }), 'not a context file').toBeUndefined()
+  })
+
+  test(`pressing a connector shows its calls; pressing again hides them (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer from Sam' })
+    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000b__fireflies_get_transcript', tool_use_id: 't2', transcriptId: '01M46QSH' })
+    await clock.settle()
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    expect(await ui.find({ text: /search threads/ }), 'closed at first').toBeUndefined()
+    await ui.press({ key: 'c:gmail' })
+    expect(await ui.find({ text: /search threads/ }), 'the call shows').toBeDefined()
+    expect(await ui.find({ text: /offer from Sam/ }), 'its query shows').toBeDefined()
+    expect(await ui.find({ text: /get transcript/ }), 'only one list open').toBeUndefined()
+
+    await ui.press({ key: 'c:fireflies' })
+    expect(await ui.find({ text: /get transcript/ }), 'Fireflies list open').toBeDefined()
+    expect(await ui.find({ text: /search threads/ }), 'Gmail list closed').toBeUndefined()
+
+    await ui.press({ key: 'c:fireflies' })
+    expect(await ui.find({ text: /get transcript/ }), 'second press closes it').toBeUndefined()
+  })
+
+  test(`switched off in switches.json, the pane draws nothing of its own (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = { '~/.claude/mods/switches.json': JSON.stringify({ 'chat-inventory': false }) }
+    const opened: string[] = []
+    const runs: string[][] = []
+    const clock = setup(on, files, opened, runs)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
+    await clock.settle()
+
+    expect(opened, 'no pane pops open while off').not.toContain('chat-inventory')
+    const ran = (await $.command.run({ command: 'inventory', args: '' } as never)) as { text?: string }
+    expect(ran.text ?? '', 'the command says it is off').toContain('Chat Inventory is off')
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    expect(await ui.find({ text: /Connectors|Gmail|Skills/ }), 'nothing of its own').toBeUndefined()
+    expect(await ui.find({ text: /Turned off/ }), 'one off line').toBeDefined()
+
+    // Turned back on, an open request from /mods opens the pane and is removed.
+    files['~/.claude/mods/switches.json'] = '{}'
+    files['~/.claude/mods/.open-chat-inventory-sid'] = ''
+    await clock.advance(3500)
+    expect(opened, 'the open request opened the pane').toContain('chat-inventory')
+    expect(runs.some(r => r[0] === 'rm'), 'the request file was removed').toBe(true)
+  })
+}
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`connectors are named from the server name or the tool names, never a raw id (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    // Made-up ids: on a real account each claude.ai connector has its own random id.
+    const kit = 'mcp__00000000-0000-0000-0000-0000000000c1__'
+    await call({ tool: `${kit}list_landing_pages`, tool_use_id: 'k1' })
+    // list_posts alone could be Kit or Circle; this server already showed it is Kit.
+    await call({ tool: `${kit}list_posts`, tool_use_id: 'k2' })
+    await call({ tool: 'mcp__00000000-0000-0000-0000-0000000000c2__list_spaces', tool_use_id: 'c1' })
+    await call({ tool: 'mcp__00000000-0000-0000-0000-0000000000c3__call-actor', tool_use_id: 'a1', actor: 'demo/scraper' })
+    await call({ tool: 'mcp__00000000-0000-0000-0000-0000000000c4__notion-search', tool_use_id: 'n1', query: 'roadmap' })
+    await call({ tool: 'mcp__plugin_demo_fireflies__fireflies_search', tool_use_id: 'f1', query: 'kickoff' })
+    await call({ tool: 'mcp__claude_ai_Slack__slack_search_public', tool_use_id: 's1', query: 'launch' })
+    await call({ tool: 'mcp__00000000-0000-0000-0000-0000000000c5__do_something_new', tool_use_id: 'x1' })
+    await clock.settle()
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    for (const key of ['kit', 'circle', 'apify', 'notion', 'fireflies', 'slack', 'connector']) {
+      expect(await ui.find({ key: `c:${key}` }), `${key} row`).toBeDefined()
+    }
+    expect(await ui.find({ text: /00000000|c5\b/ }), 'no raw server id').toBeUndefined()
+    await ui.press({ key: 'c:kit' })
+    expect(await ui.find({ text: /list landing pages/ }), 'Kit call').toBeDefined()
+    expect(await ui.find({ text: /list posts/ }), 'the ambiguous call joined Kit').toBeDefined()
+  })
+}
+
+const SW = '~/.claude/mods/switches.json'
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`Hide writes the shared flag, closes the pane and stops auto-open (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const opened: string[] = []
+    const clock = setup(on, files, opened, [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    expect(await ui.find({ key: 'hide' }), 'a Hide button').toBeDefined()
+    await ui.press({ key: 'hide' })
+    expect(JSON.parse(files[SW] ?? '{}'), 'flag written').toEqual({ 'chat-inventory:hidden': true })
+    expect(opened, 'the pane closed').toContain('closed:chat-inventory')
+
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
+    await clock.settle()
+    expect(opened.slice(opened.indexOf('closed:chat-inventory')), 'no auto-open while hidden').not.toContain('chat-inventory')
+  })
+
+  test(`clearing the flag lets Show open the pane again (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = { [SW]: JSON.stringify({ 'chat-inventory:hidden': true }) }
+    const opened: string[] = []
+    const clock = setup(on, files, opened, [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
+    await clock.settle()
+    expect(opened, 'hidden at start').not.toContain('chat-inventory')
+
+    // Show in /mods clears the flag and writes the open request.
+    files[SW] = '{}'
+    files['~/.claude/mods/.open-chat-inventory-sid'] = ''
+    await clock.advance(3500)
+    expect(opened, 'the pane opened').toContain('chat-inventory')
+
+    // /inventory also clears the flag.
+    files[SW] = JSON.stringify({ 'chat-inventory:hidden': true })
+    await clock.advance(3500)
+    await $.command.run({ command: 'inventory', args: '' } as never)
+    expect(JSON.parse(files[SW] ?? '{}'), '/inventory clears the flag').toEqual({})
+  })
+}
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`a section header arrow closes and opens it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'Read', tool_use_id: 'r1', file_path: '/Users/test/x/offer.md' })
+    await call({ tool: 'Skill', tool_use_id: 's1', skill: 'video-prep' })
+    await clock.settle()
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    for (const id of ['todo', 'graph']) expect(await ui.find({ key: `sec-${id}` }), `${id} has no arrow`).toBeUndefined()
+    for (const id of ['files', 'connectors', 'plugins', 'skills', 'commands']) {
+      expect((await ui.find({ key: `sec-${id}` }))?.text.trim() ?? '', `${id} open by default`).toBe('▼')
+    }
+    expect(await ui.find({ text: /offer\.md/ }), 'file listed').toBeDefined()
+
+    await ui.press({ key: 'sec-files' })
+    expect((await ui.find({ key: 'sec-files' }))?.text.trim() ?? '', 'arrow turns').toBe('►')
+    expect(await ui.find({ text: /offer\.md/ }), 'files hidden').toBeUndefined()
+    expect(await ui.find({ text: /video-prep/ }), 'other sections stay open').toBeDefined()
+
+    await ui.press({ key: 'sec-files' })
+    expect(await ui.find({ text: /offer\.md/ }), 'open again').toBeDefined()
+  })
+
+  test(`context files show 10 rows at a time with Up and Down (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    for (let i = 1; i <= 14; i += 1) await call({ tool: 'Read', tool_use_id: `r${i}`, file_path: `/Users/test/x/note${i}.md` })
+    await clock.settle()
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const shown = async () => (await ui.findAll({ type: 'Text', text: /^note\d+\.md/ })).length
+    // 14 read files plus CLAUDE.md: 15 in all, 10 shown.
+    expect(await shown(), 'ten note rows at most').toBeLessThanOrEqual(10)
+    expect(await ui.find({ text: /^1 to 10 of 15$/ }), 'where the window is').toBeDefined()
+    expect(await ui.find({ key: 'files-up' }), 'no Up at the top').toBeUndefined()
+    expect(await ui.find({ text: /note14\.md/ }), 'newest first').toBeDefined()
+
+    await ui.press({ key: 'files-down' })
+    expect(await ui.find({ text: /^6 to 15 of 15$/ }), 'moved down').toBeDefined()
+    expect(await ui.find({ text: /note14\.md/ }), 'newest scrolled out').toBeUndefined()
+    expect(await ui.find({ text: /CLAUDE\.md/ }), 'oldest in view').toBeDefined()
+    expect(await ui.find({ key: 'files-down' }), 'no Down at the end').toBeUndefined()
+
+    await ui.press({ key: 'files-up' })
+    expect(await ui.find({ text: /^1 to 10 of 15$/ }), 'back up').toBeDefined()
+  })
+}
+
+const PLAN_FILE = '~/.claude/mods-state/plan-sid.json'
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`a TodoWrite call draws three to-do rows with the right marks (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const opened: string[] = []
+    const clock = setup(on, {}, opened, [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({
+      tool: 'TodoWrite',
+      tool_use_id: 'w1',
+      todos: [
+        { content: 'Read the brief', status: 'completed', activeForm: 'Reading the brief' },
+        { content: 'Write the code', status: 'in_progress', activeForm: 'Writing the code' },
+        { content: 'Run the checks', status: 'pending', activeForm: 'Running the checks' },
+      ],
+    })
+    await clock.settle()
+    expect(opened.filter(id => id === 'chat-inventory').length, 'a plan alone opens nothing more').toBe(1)
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    if (surface === 'desktop') expect((await titleRows(ui)).some(r => r.props.alt === 'To-do box'), 'heading').toBe(true)
+    else expect(await ui.find({ text: /^To-do$/ }), 'heading').toBeDefined()
+    if (surface === 'desktop') expect((await titleRows(ui)).some(r => String(r.props.source).includes('>1 of 3</text>')), 'count on the right').toBe(true)
+    else expect(await ui.find({ type: 'Text', text: /^1 of 3$/ }), 'count on the right').toBeDefined()
+    expect(await marks(ui, surface, 'done'), 'one done mark').toBe(1)
+    expect(await marks(ui, surface, 'in progress'), 'one in-progress mark').toBe(1)
+    expect(await marks(ui, surface, 'waiting'), 'one empty circle').toBe(1)
+    if (surface === 'desktop') {
+      const all = await ui.findAll({ type: 'Svg' })
+      const drawn = (alt: string) => String(all.find(s => s.props.alt === alt)?.props.source)
+      expect(drawn('Read the brief'), 'done text struck through').toContain('line-through')
+      expect(drawn('Writing the code'), 'in-progress uses activeForm, bold').toContain('font-weight="700"')
+      expect(drawn('Run the checks'), 'pending step').toContain('font-size="16"')
+    } else {
+      const done = await ui.find({ type: 'Text', text: /^Read the brief$/ })
+      expect(done?.props.strikethrough, 'done text struck through').toBe(true)
+      expect(done?.props.dimColor, 'done text dim').toBe(true)
+      const now = await ui.find({ type: 'Text', text: /^Writing the code$/ })
+      expect(now?.props.bold, 'in-progress uses activeForm, bold').toBe(true)
+      expect(await ui.find({ text: /^Run the checks$/ }), 'pending step').toBeDefined()
+    }
+    expect(await ui.find({ text: /No to-do list yet/ }), 'no empty line').toBeUndefined()
+  })
+
+  test(`a plan file on disk is drawn and long steps wrap (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const long = 'Pull every Stripe charge for the last thirty days and match each one to a Circle member by email'
+    const files: Record<string, string> = {
+      [PLAN_FILE]: JSON.stringify({
+        title: 'Churn check',
+        steps: [
+          { text: 'Find the members', status: 'completed', doneAt: '2026-10-16T09:00:00.000Z' },
+          { text: 'Score them', status: 'completed', doneAt: '2026-10-16T09:05:00.000Z' },
+          { text: long, status: 'in_progress' },
+          { text: 'Build the sheet', status: 'pending' },
+        ],
+        updatedAt: '2026-10-16T09:06:00.000Z',
+      }),
+    }
+    const clock = setup(on, files, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    await clock.advance(3500)
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    if (surface === 'desktop') expect((await titleRows(ui)).some(r => String(r.props.source).includes('>2 of 4</text>')), 'count').toBe(true)
+    else expect(await ui.find({ type: 'Text', text: /^2 of 4$/ }), 'count').toBeDefined()
+    if (surface === 'desktop') expect(String((await ui.findAll({ type: 'Svg' })).find(s => /Churn check/.test(String(s.props.alt)))?.props.source), 'title sized like the steps').toContain('font-size="16"')
+    else expect(await ui.find({ type: 'Text', text: /Churn check/ }), 'title in bold text').toBeDefined()
+    if (surface !== 'desktop') expect(await ui.find({ text: /^Build the sheet$/ }), 'pending step').toBeDefined()
+    expect(await marks(ui, surface, 'done'), 'two done marks').toBe(2)
+    const lines = await ui.findAll({ type: 'Text', text: /Stripe|Circle|email/ })
+    if (surface === 'desktop') {
+      const step = (await ui.findAll({ type: 'Svg' })).find(s => /Stripe/.test(String(s.props.alt)))
+      expect(String(step?.props.source).split('<text').length - 1, 'the long step wraps').toBeGreaterThan(1)
+      const dot = (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === 'in progress')
+      expect(dot?.props.width, 'a bigger dot').toBe(16)
+      expect(String(dot?.props.source)).toContain('viewBox="0 -2.625 14 19.25"')
+    } else {
+      expect(lines.length, 'the long step wraps onto more than one line').toBeGreaterThan(1)
+      for (const l of lines) expect(String(l.text ?? '').length, 'each line fits the pane').toBeLessThanOrEqual(42)
+    }
+  })
+
+  test(`no plan shows one dim line; context files count the files read (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'Read', tool_use_id: 'r1', file_path: '/Users/test/x/offer.md' })
+    await clock.settle()
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const empty = await ui.find({ type: 'Text', text: /^No to-do list yet\./ })
+    expect(empty, 'the empty line').toBeDefined()
+    expect(empty?.props.dimColor, 'dim').toBe(true)
+    expect(await ui.find({ text: /of \d+$/ }), 'no count without a plan').toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /^Files read$/ }), 'Files read line').toBeDefined()
+  })
+}
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`opens with the chat and every run, and leaves an open pane alone (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const opened: string[] = []
+    on('turn.start', async ($, e) => ({ turnId: e.turnId }) as never)
+    const clock = setup(on, {}, opened, [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const opens = () => opened.filter(id => id === 'chat-inventory').length
+    const run = () => $.turn.start({ turnId: 'r', text: 'hi' } as never)
+    expect(opens(), 'a new chat opens it').toBe(1)
+
+    await run()
+    await clock.settle()
+    expect(opens(), 'still open behind another tab: not brought forward').toBe(1)
+
+    opened.push('closed:chat-inventory') // the person closes it
+    await run()
+    await clock.settle()
+    expect(opens(), 'closed: the next run opens it again').toBe(2)
+  })
+
+  test(`/inventory brings it forward, and tool use opens nothing more (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const opened: string[] = []
+    const clock = setup(on, {}, opened, [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    await $.command.run({ command: 'inventory', args: '' } as never)
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'Agent', tool_use_id: 'h1', subagent_type: 'automode:explorer' })
+    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 'h2', query: 'x' })
+    await clock.settle()
+    expect(opened.filter(id => id === 'chat-inventory').length, 'the chat start and /inventory only').toBe(2)
+  })
+}
+
+
+const INSTALLED = '~/.claude/plugins/installed_plugins.json'
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`the boxes come in order: to-do, files, agents, connectors, plugins, skills, commands, graphify (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const heads = await ui.findAll({ type: 'Text', text: /^(To-do|Context files|Agents|Connectors|Plugins|Skills|Commands|Graphify)$/ })
+    const names = surface === 'desktop' ? (await titleRows(ui)).map(r => String(r.props.alt).replace(/ box.*$/, '')) : heads.map(h => h.text)
+    expect(names, 'order').toEqual(['To-do', 'Context files', 'Agents', 'Connectors', 'Plugins', 'Skills', 'Commands', 'Graphify'])
+  })
+
+  test(`the plugins box says what of each plugin was used (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files = { [INSTALLED]: JSON.stringify({ version: 2, plugins: { 'helper-desk@eliot-mods': [], 'apify@x': [] } }) }
+    const commands: Cmd[] = [{ name: 'automode:usage', description: 'usage', source: 'plugin', plugin: 'automode' }]
+    const clock = setup(on, files, [], [], commands)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'Skill', tool_use_id: 'k1', skill: 'automode:run' })
+    await call({ tool: 'Agent', tool_use_id: 'k2', subagent_type: 'automode:explorer', description: 'Find the hooks', prompt: 'x' })
+    await call({ tool: 'mcp__plugin_apify_apify__call-actor', tool_use_id: 'k3', actor: 'web-scraper' })
+    await call({ tool: 'mcp__helper-desk__plan', tool_use_id: 'k4', steps: [] })
+    await $.command.run({ command: 'automode:usage', args: '' } as never)
+    await clock.settle()
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    for (const text of [/^automode$/, /^apify$/, /^helper-desk$/]) expect(await ui.find({ text }), `${text} listed`).toBeDefined()
+    expect(await ui.find({ text: /skill run/ }), 'the plugin skill').toBeDefined()
+    expect(await ui.find({ text: /helper explorer/ }), 'the plugin helper').toBeDefined()
+    expect(await ui.find({ text: /Find the hooks/ }), 'what the helper did').toBeDefined()
+    expect(await ui.find({ text: /apify: call actor/ }), 'the plugin tool').toBeDefined()
+    expect(await ui.find({ text: /web-scraper/ }), 'its argument').toBeDefined()
+    expect(await ui.find({ text: /command \/usage/ }), 'the plugin command').toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^3 uses$/ }), 'automode used three times').toBeDefined()
+  })
+
+  test(`the commands box counts each slash command and says where it came from (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const commands: Cmd[] = [
+      { name: 'compact', description: 'Compact', source: 'builtin' },
+      { name: 'handoff-mod', description: 'Handoff', source: 'user' },
+    ]
+    const clock = setup(on, {}, [], [], commands)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    await $.command.run({ command: 'compact', args: '' } as never)
+    await $.command.run({ command: 'compact', args: '' } as never)
+    await $.command.run({ command: 'handoff-mod', args: '' } as never)
+    await $.command.run({ command: 'inventory', args: '' } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    expect(await ui.find({ text: /^\/compact/ }), '/compact listed').toBeDefined()
+    expect(await ui.find({ text: /built in/ }), 'source shown').toBeDefined()
+    expect(await ui.find({ text: /^×2/ }), 'run twice').toBeDefined()
+    expect(await ui.find({ text: /^\/handoff-mod/ }), '/handoff-mod listed').toBeDefined()
+    expect(await ui.find({ text: /^\/inventory/ }), "the pane's own command is not counted").toBeUndefined()
+  })
+
+  test(`the top card shows the call that is running and lights its box (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    let release = () => undefined as void
+    const gate = new Promise<void>(r => {
+      release = r
+    })
+    const clock = setup(on, {}, [], [], [], gate)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    const pending = call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 'g1', query: 'invoice' })
+    await clock.settle()
+
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    if (surface === 'desktop') {
+      const words = (await ui.findAll({ type: 'Svg' })).find(s => /^Using Gmail/.test(String(s.props.alt)))
+      expect(words, 'the card has no action text').toBeUndefined()
+      // A connector search is reading work: the pixel pet walks, and its frames animate.
+      const pet = (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === 'Pixel pet: walk')
+      expect(String(pet?.props.source), 'it animates').toContain('<animate attributeName="visibility"')
+      expect(pet?.props.isInteractive, 'drawn in a frame').toBe(true)
+    } else {
+      expect(await ui.find({ text: /Using Gmail/ }), 'the card has no action text').toBeUndefined()
+      expect(await ui.find({ text: /^✳$/ }), 'the mark says it is working').toBeDefined()
+    }
+    const lit = async () =>
+      surface === 'desktop'
+        ? (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === 'Connectors box, in use' && String(s.props.source).includes('stroke-dashoffset'))
+        : ui.find({ text: /● now/ })
+    expect(await lit(), 'the connectors box is lit').toBeDefined()
+
+    release()
+    await pending
+    await clock.settle()
+    if (surface === 'desktop') expect(await lit(), 'the lap is still being finished').toBeDefined()
+    await clock.advance(2500)
+    expect(await lit(), 'unlit once the call ends').toBeUndefined()
+  })
+}
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`claude.ai connectors are named by their tools and wear real logos (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    const tools = ['clickup_get_task', 'execute_zapier_read_action', 'web_search_exa', 'query-docs', 'graphify_find', 'firecrawl_search']
+    for (const [i, tool] of tools.entries()) {
+      await call({ tool: `mcp__0000000${i}-0000-0000-0000-00000000000c__${tool}`, tool_use_id: `n${i}` })
+    }
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const names = ['ClickUp', 'Zapier', 'Exa', 'Context7', 'Graphify', 'Firecrawl']
+    for (const name of names) expect(await ui.find({ text: new RegExp(name) }), `${name} named`).toBeDefined()
+    expect(await ui.find({ text: /^Connector$/ }), 'none left generic').toBeUndefined()
+    if (surface === 'desktop') {
+      const tiles = (await ui.findAll({ type: 'Svg' })).filter(s => /, 1 call$/.test(String(s.props.alt)))
+      expect(tiles.length, 'six tiles').toBe(6)
+      // A made-up tile draws its first letter as text; a real mark does not.
+      for (const t of tiles) expect(String(t.props.source), `${String(t.props.alt)} is a real mark`).not.toMatch(/font-size="16"/)
+    }
+  })
+
+  test(`what Claude is doing sits left of a wider to-do box (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const boxes = await ui.findAll({ type: 'Box' })
+    const lead = boxes.find(b => b.key === 'lead')
+    const card = boxes.find(b => b.key === 'now')
+    const todo = boxes.find(b => b.key === 'todo')
+    expect(lead?.props.flexDirection, 'side by side').toBe('row')
+    expect(lead?.props.alignItems, 'same height').toBe('stretch')
+    expect(card?.props.height, 'no fixed height on the card').toBeUndefined()
+    expect(todo?.props.height, 'no fixed height on the list').toBeUndefined()
+    expect(Number(todo?.props.width) >= Number(card?.props.width) * 1.4, `to-do ${String(todo?.props.width)} vs card ${String(card?.props.width)}`).toBe(true)
+    expect(boxes.indexOf(card!) < boxes.indexOf(todo!), 'card on the left, to-do on the right').toBe(true)
+  })
+}
+
+test('Windows paths: a SKILL.md is a skill and temp files are not context', { timeoutMs: 30000 }, async ($, on) => {
+  const clock = setup(on, {}, [], [])
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+  await call({ tool: 'Read', tool_use_id: 'w1', file_path: 'C:\\Users\\t\\.claude\\skills\\winskill\\SKILL.md' })
+  await call({ tool: 'Read', tool_use_id: 'w2', file_path: 'C:\\Users\\t\\AppData\\Local\\Temp\\claude\\scratch.txt' })
+  await call({ tool: 'Read', tool_use_id: 'w3', file_path: 'C:\\Users\\t\\notes\\plan.md' })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'desktop', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+  expect(await ui.find({ text: /winskill/ }), 'listed as a skill').toBeDefined()
+  expect(await ui.find({ text: /SKILL\.md|scratch\.txt/ }), 'neither is a context file').toBeUndefined()
+  expect(await ui.find({ text: /^plan\.md/ }), 'the real file, by its name').toBeDefined()
+})
+
+test('starting again does not double the to-do list', { timeoutMs: 30000 }, async ($, on) => {
+  const history = [{ role: 'assistant', text: '', toolUses: [{ id: 'k1', tool: 'TaskCreate', input: { subject: 'Draft it' } }] }]
+  const clock = setup(on, {}, [], [], [], undefined, history)
+  const start = { source: 'startup', cwd: '/Users/test/vault', surface: 'terminal', isInteractive: true } as never
+  await $.session.start(start)
+  await clock.settle()
+  await $.session.start(start)
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'terminal', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+  expect(await ui.find({ text: /0 of 1/ }), 'still one step').toBeDefined()
+})
+
+test("a helper's call does not leave the card thinking", { timeoutMs: 30000 }, async ($, on) => {
+  const clock = setup(on, {}, [], [])
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'terminal', isInteractive: true } as never)
+  await clock.settle()
+  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+  await call({ tool: 'Read', tool_use_id: 'h1', agentId: 'a1', file_path: '/Users/test/x/a.md' })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'terminal', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+  expect(await ui.find({ text: /^○$/ }), 'the card is idle').toBeDefined()
+})
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`the agents box links each agent to who started it, and nested sessions to this chat (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const clock = setup(on, files, [], [])
+    on('agent.list', async () =>
+      ({
+        value: [
+          { id: 'a1', description: 'Review the mod', type: 'reviewer', status: 'running' },
+          { id: 'a2', parentId: 'a1', description: 'Read the files', type: 'Explore', status: 'completed' },
+        ],
+      }) as never,
+    )
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+    await call({ tool: 'mcp__ccd_session__start_session', tool_use_id: 's1', title: 'Fix the docs', initiation: 'user_asked' })
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    if (surface === 'desktop') {
+      const svgs = await ui.findAll({ type: 'Svg' })
+      const bands = svgs.filter(s => /viewBox="0 (0|40|80|120) \d+ 40"/.test(String(s.props.source)))
+      expect(bands.map(s => String(s.props.alt)).join('; '), 'all three').toMatch(/Read the files.*Fix the docs, nested session . started/)
+      expect(bands.map(s => String(s.props.source)).join(''), 'a line per link').toMatch(/(<path d="M[^"]+Q[\s\S]*){3}/)
+    } else {
+      expect(await ui.find({ text: /^ {3}.. Read the files/ }), 'the child is indented').toBeDefined()
+      expect(await ui.find({ text: /Fix the docs \(nested session/ }), 'the session shows').toBeDefined()
+    }
+    expect(await ui.find({ key: 'agent-open-1' }), 'each agent has Open').toBeDefined()
+    expect(await ui.find({ key: 'agent-open-2' }), 'a nested session has none').toBeUndefined()
+    await ui.press({ key: 'agent-open-0' })
+    expect(Object.keys(files).some(k => k.endsWith('/mods/.open-helper-desk-sid')), 'asks Helper Desk to open').toBe(true)
+  })
+
+  test(`the Graphify box draws the folder's graph (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const graph = JSON.stringify({
+      nodes: [{ id: 'a', label: 'register' }, { id: 'b', label: 'art' }, { id: 'c', label: 'graph' }],
+      links: [{ source: 'a', target: 'b' }, { source: 'a', target: 'c' }],
+    })
+    const clock = setup(on, { '/Users/test/vault/graphify-out/graph.json': graph }, [], [])
+    on('fs.stat', async () => ({ value: { size: graph.length, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    if (surface === 'desktop') expect((await titleRows(ui)).some(r => /3 nodes . 2 links/.test(String(r.props.source))), 'counts').toBe(true)
+    else expect(await ui.find({ text: /3 nodes . 2 links/ }), 'counts').toBeDefined()
+    if (surface === 'desktop') {
+      expect((await ui.findAll({ type: 'Svg' })).some(s => /^Graph of register/.test(String(s.props.alt))), 'drawn').toBe(true)
+      const drawn = (await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!
+      expect(drawn.props.isInteractive, 'in a frame, so a redraw leaves the lights running').toBe(true)
+      expect(String(drawn.props.source), 'each light runs a whole link').toContain('from="100" to="0"')
+    } else {
+      expect(await ui.find({ text: /register \(2 links\)/ }), 'listed').toBeDefined()
+    }
+  })
+}
+
+test('a full team still draws within the Svg size limit', () => {
+  let team = NO_TEAM
+  for (let i = 0; i < 60; i += 1) team = withAgent(team, { id: `a${i}`, parentId: i % 2 ? `a${i - 1}` : '', name: `Agent number ${i} with a long name`, type: 'general-purpose', status: 'working' })
+  for (let i = 0; i < 20; i += 1) team = withSession(team, { title: `Session ${i}`, id: '', state: 'started' })
+  const source = treeSvg(treeOf(team), 560)
+  expect(team.agents.length, 'capped').toBe(40)
+  expect(source.length <= 131072, `${source.length} characters`).toBe(true)
+})
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`the chat's sidebar name sits on top (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const lines = [
+      JSON.stringify({ type: 'ai-title', aiTitle: 'Auto name', sessionId: 'sid' }),
+      JSON.stringify({ type: 'custom-title', customTitle: 'Mods "manager"', sessionId: 'sid' }),
+    ].join(String.fromCharCode(10))
+    const clock = setup(on, { '~/.claude/projects/-Users-test-vault/sid.jsonl': lines }, [], [])
+    on('fs.stat', async () => ({ value: { size: lines.length, mtimeMs: 1, kind: 'file', isLink: false } }) as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface, component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    if (surface === 'desktop') {
+      const drawn = (await ui.findAll({ type: 'Svg' })).find(x => x.props.alt === 'Mods "manager"')
+      expect(drawn, 'the name the person gave wins').toBeDefined()
+      expect(String(drawn?.props.source), 'big and bold').toContain('font-size="26" font-weight="800"')
+    } else {
+      const name = await ui.find({ type: 'Text', text: /^Mods "manager"$/ })
+      expect(name, 'the name the person gave wins').toBeDefined()
+      expect(name?.props.bold, 'bold').toBe(true)
+    }
+  })
+}
+
+test('a redraw carries a spinner on from where it was, never back to its start', () => {
+  const spin = stepIcon('in_progress')
+  expect(phased(spin, 0), 'at zero').toContain('begin="-0.000s"')
+  expect(phased(spin, 2000), 'part way round').toContain('begin="-0.400s" dur="1.6s"')
+})
+
+test('the pixel pet and the to-do spinner run in a frame that a redraw leaves alone', { timeoutMs: 30000 }, async ($, on) => {
+  const clock = setup(on, {}, [], [])
+  on('turn.start', async ($, e) => ({ turnId: e.turnId }) as never)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+  await call({ tool: 'TodoWrite', tool_use_id: 'w1', todos: [{ content: 'Spin', status: 'in_progress', activeForm: 'Spinning' }] })
+  await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
+  await clock.settle()
+  const look = async () => {
+    const ui = await $.ui.mount({ plugin: 'chat-inventory', surface: 'desktop', component: 'Pane', requestId: 'chat-inventory', props: paneProps })
+    const all = await ui.findAll({ type: 'Svg' })
+    const found = ['Pixel pet: walk', 'in progress'].map(alt => all.find(s => s.props.alt === alt)?.props)
+    await ui.unmount()
+    return found
+  }
+  const before = await look()
+  await clock.advance(1234)
+  const after = await look()
+  before.forEach((props, i) => {
+    expect(props?.isInteractive, 'drawn in a frame').toBe(true)
+    // The pet flips frames; the to-do spinner turns whole circles.
+    expect(String(props?.source)).toMatch(i === 0 ? /attributeName="visibility" calcMode="discrete"/ : /type="rotate" from="0[^"]*" to="360/)
+    expect(after[i]?.source, 'the same markup later').toBe(props?.source)
+  })
+})
+
+test('the progress bar is grey with a green fill and nothing moving', () => {
+  const bar = progressBar(1, 4, 200)
+  expect(bar).toContain('fill="#b0aea5" opacity="0.3"')
+  expect(bar).not.toContain('<animate')
+  expect(bar).not.toContain('#d97757')
+})
+
+test('every other circle is drawn the same way as the logo', () => {
+  const spin = turning()
+  const rings = {
+    box: sectionIcon('agents', true),
+    item: kindIcon('skill', true),
+    plugin: monogram('automode', '#d1453b', true),
+    connector: connectorTile(undefined, 'Notion', 2, true),
+  }
+  for (const [key, plain] of Object.entries(rings)) {
+    const first = spin(key, plain, 1000)
+    expect(first.isInteractive, `${key} in a frame`).toBe(true)
+    expect(spin(key, plain, 2234).source, `${key} left alone by a redraw`).toBe(first.source)
+  }
+  const changed = spin('connector', connectorTile(undefined, 'Notion', 3, true), 2400 + 600)
+  expect(changed.source, 'a new count carries on from the point reached').toContain('begin="-0.600s"')
+  expect(spin('box', sectionIcon('agents', false), 3000).isInteractive, 'at rest, a plain picture').toBe(false)
+})
+
+test('the lit title strip never lets the count run into the title', () => {
+  expect(stripFits('To-do', 42), 'too narrow: the ordinary title row stays').toBe(false)
+  expect(titleStrip('todo', 'To-do', '3 of 12', 300, true)).toContain('>3 of 12</text>')
+  expect(titleStrip('todo', 'To-do', '3 of 12', 165, true), 'cut short').toContain('>3/12</text>')
+  expect(titleStrip('graph', 'Graphify', '812 nodes · 2040 links', 240, true)).toContain('>812 nodes</text>')
+  expect(titleStrip('todo', 'To-do', '3 of 12', 95, true), 'left out').not.toContain('12</text>')
+})
+
+test('a title row keeps its icon, title and count in place when it lights up', () => {
+  const rest = titleStrip('files', 'Context files', '17', 480, false)
+  const lit = titleStrip('files', 'Context files', '17', 480, true)
+  expect(rest, 'no light at rest').not.toContain('<rect')
+  expect(lit.replace(/<rect[^>]*\/>|<rect[^>]*><animate[^>]*\/><\/rect>/g, ''), 'otherwise the same drawing').toBe(rest)
+})
+
+test('the fold arrow stands further from the count, except in the to-do box', () => {
+  expect(arrowInset('todo', 'To-do', '1 of 3', 480), 'to-do unchanged').toBe(8 + 6 * 8.5 + 6)
+  expect(arrowInset('files', 'Context files', '17', 480), 'further left').toBe(8 + 2 * 8.5 + 6 + 12 + 8)
+  expect(arrowInset('graph', 'Graphify', '17', 480), 'Graphify unchanged').toBe(8 + 2 * 8.5 + 6 + 12)
+})
+
