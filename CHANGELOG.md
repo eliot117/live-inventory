@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+### Added
+- README screenshots and short clips: the pane, the live card, the box icons and headers (in `docs/media/`).
+
 ## [0.11.3] - 2026-12-09
 ### Changed
 - The folder icon is 10% smaller.

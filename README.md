@@ -4,6 +4,32 @@
 
 A Claude Code mod that adds a side pane listing what the current chat has used, plus a live card showing what Claude is doing right now.
 
+## See it
+
+![The Live Inventory pane scrolling through every box](docs/media/pane-tour.gif)
+
+The pane in a demo chat that read four files, used Context7 and ran a subagent. Top and bottom of the pane:
+
+<p>
+  <img src="docs/media/pane-top.png" width="48%" alt="Top of the pane: live card, to-do list, context files and agents">
+  <img src="docs/media/pane-bottom.png" width="48%" alt="Bottom of the pane: agents, connectors, plugins, skills, commands and Graphify">
+</p>
+
+### The live card
+
+The card shows what Claude is doing. The bar sweeps while tools run, and each counter lights up when its box is in use.
+
+| Working | Juggling agents | Done | Asleep |
+|---|---|---|---|
+| <img src="docs/media/card-working.gif" width="170" alt="Live card while Claude works"> | <img src="docs/media/card-juggle.gif" width="170" alt="Live card while agents run"> | <img src="docs/media/card-done.gif" width="170" alt="Live card when a step is done"> | <img src="docs/media/card-sleep.gif" width="170" alt="Live card when the chat is quiet"> |
+
+### Box icons and headers
+
+<img src="docs/media/box-icons.gif" width="330" alt="The eight box icons, a ring turning round the ones in use">
+<img src="docs/media/box-headers.gif" width="330" alt="Box headers, with a light lapping round the ones in use">
+
+A ring turns round an icon, and a light laps round a header, while that box is in use.
+
 ## What it shows
 
 - **Live card**: Claude's current activity, acted out by Clawd, a pixel pet.
