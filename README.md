@@ -54,9 +54,31 @@ The boxes, top to bottom:
 - **Connectors**: MCP servers used, with their logos.
 - **Plugins**: plugins used, and what each one was used for.
 - **Skills** and **Commands**: the skills and slash commands that ran.
-- **Graphify**: a summary of `graphify-out/graph.json` when the project has one.
+- **Graphify**: a summary of `graphify-out/graph.json` when the project has one (see [About Graphify](#about-graphify)).
 
 The pane opens on its own in every chat. Type `/inventory` to open it yourself. In a terminal, Claude Code shows a pane that opens by itself only when the window is at least 144 columns wide, so in a narrower terminal use `/inventory`.
+
+## About Graphify
+
+[Graphify](https://graphify.com) is a separate open-source tool by Graphify Labs (Apache-2.0, not part of this mod). It turns a folder of code, docs, PDFs and images into a knowledge graph your AI assistant can query instead of searching file by file. Code is parsed locally with tree-sitter.
+
+Live Inventory only reads its output: when the project has a `graphify-out/graph.json`, the Graphify box shows the graph and its node and link counts. Without Graphify the box simply stays empty.
+
+**Install it** (the PyPI package is `graphifyy`, with two y's; the command is `graphify`):
+
+```sh
+uv tool install graphifyy   # or: pipx install graphifyy
+graphify install            # registers the /graphify skill in Claude Code
+```
+
+Then type `/graphify .` in a Claude Code chat to build the graph for the current project.
+
+- Website: [graphify.com](https://graphify.com)
+- Docs: [docs.graphify.com](https://docs.graphify.com)
+- Install guide: [docs.graphify.com/open-source/installation](https://docs.graphify.com/open-source/installation)
+- Quickstart: [docs.graphify.com/open-source/cli-quickstart](https://docs.graphify.com/open-source/cli-quickstart)
+- Source: [github.com/Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify)
+- Package: [pypi.org/project/graphifyy](https://pypi.org/project/graphifyy/)
 
 ## Clawd, the pixel pet
 
