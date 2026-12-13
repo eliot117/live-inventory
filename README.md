@@ -121,10 +121,10 @@ Each change gets a version bump in `.claude-plugin/plugin.json` and an entry in 
 
 ## Credits
 
-- Based on Chat Inventory by Ben AI (benai.co). Redesign, rename and later changes: Eliot.
+- Based on Chat Inventory by Ben AI (benai.co), published here under MIT with his permission. Redesign, rename and later changes: Eliot.
 - Clawd pixel pet: from the glowup project, MIT licence. Only the pet is used.
 - Connector logos belong to their owners. They are shown only to identify each service.
 
 ## Licence
 
-Not chosen yet. Until a LICENSE file is added, all rights are reserved.
+[MIT](LICENSE). Based on Chat Inventory by Ben AI, published here under MIT with his permission.
