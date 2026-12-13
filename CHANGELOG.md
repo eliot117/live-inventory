@@ -4,7 +4,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and 
 
 ## [Unreleased]
 ### Added
-- README section About Graphify: what it is, official links and how to install it.
+- README Requirements: Graphify and Helper Desk listed as optional, with official links and Graphify's install steps.
 - MIT `LICENSE`, with the Ben AI and glowup credits.
 - `.claude-plugin/marketplace.json`: the repo is its own marketplace, so `claude plugin marketplace add eliot117/live-inventory` installs it.
 - Plugin icon (`.claude-plugin/icon.png`) and a GitHub social preview (`docs/media/social-preview.png`), drawn from the pet frames by `assets/build-social.py`.

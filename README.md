@@ -54,31 +54,9 @@ The boxes, top to bottom:
 - **Connectors**: MCP servers used, with their logos.
 - **Plugins**: plugins used, and what each one was used for.
 - **Skills** and **Commands**: the skills and slash commands that ran.
-- **Graphify**: a summary of `graphify-out/graph.json` when the project has one (see [About Graphify](#about-graphify)).
+- **Graphify**: a summary of `graphify-out/graph.json` when the project has one (see Requirements).
 
 The pane opens on its own in every chat. Type `/inventory` to open it yourself. In a terminal, Claude Code shows a pane that opens by itself only when the window is at least 144 columns wide, so in a narrower terminal use `/inventory`.
-
-## About Graphify
-
-[Graphify](https://graphify.com) is a separate open-source tool by Graphify Labs (Apache-2.0, not part of this mod). It turns a folder of code, docs, PDFs and images into a knowledge graph your AI assistant can query instead of searching file by file. Code is parsed locally with tree-sitter.
-
-Live Inventory only reads its output: when the project has a `graphify-out/graph.json`, the Graphify box shows the graph and its node and link counts. Without Graphify the box simply stays empty.
-
-**Install it** (the PyPI package is `graphifyy`, with two y's; the command is `graphify`):
-
-```sh
-uv tool install graphifyy   # or: pipx install graphifyy
-graphify install            # registers the /graphify skill in Claude Code
-```
-
-Then type `/graphify .` in a Claude Code chat to build the graph for the current project.
-
-- Website: [graphify.com](https://graphify.com)
-- Docs: [docs.graphify.com](https://docs.graphify.com)
-- Install guide: [docs.graphify.com/open-source/installation](https://docs.graphify.com/open-source/installation)
-- Quickstart: [docs.graphify.com/open-source/cli-quickstart](https://docs.graphify.com/open-source/cli-quickstart)
-- Source: [github.com/Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify)
-- Package: [pypi.org/project/graphifyy](https://pypi.org/project/graphifyy/)
 
 ## Clawd, the pixel pet
 
@@ -108,7 +86,13 @@ Pet art comes from [glowup](https://github.com/NovusEdge/glowup) by Aliasgar Khi
 ## Requirements
 
 - A Claude Code version with [mods](https://code.claude.com/docs/en/plugins/mods/overview): the terminal, the desktop app or VS Code.
-- Optional: Helper Desk, for its plan and agent cards, and the `mods` switchboard, which turns Live Inventory on or off through `~/.claude/mods/switches.json`.
+- Optional: **Helper Desk**, a mod by Ben AI, for its plan and agent cards. It is not on GitHub; it comes from Ben AI: [benai.co](https://www.benai.co) · [YouTube](https://www.youtube.com/channel/UC3KK7ENB_ierAXvrxVNnbZQ).
+- Optional: **[Graphify](https://graphify.com)**, a separate open-source tool by Graphify Labs that turns a project into a knowledge graph. With it, the Graphify box shows the project's `graphify-out/graph.json`. Install the `graphifyy` package (two y's), then run `graphify install` and type `/graphify .` in a chat:
+  ```sh
+  uv tool install graphifyy   # or: pipx install graphifyy
+  graphify install
+  ```
+  Links: [docs](https://docs.graphify.com) · [install guide](https://docs.graphify.com/open-source/installation) · [quickstart](https://docs.graphify.com/open-source/cli-quickstart) · [GitHub](https://github.com/Graphify-Labs/graphify) · [PyPI](https://pypi.org/project/graphifyy/)
 
 ## Install
 
