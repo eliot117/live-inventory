@@ -56,7 +56,7 @@ The boxes, top to bottom:
 - **Skills** and **Commands**: the skills and slash commands that ran.
 - **Graphify**: a summary of `graphify-out/graph.json` when the project has one (see Requirements).
 
-The pane opens on its own in every chat. Type `/inventory` to open it yourself. In a terminal, Claude Code shows a pane that opens by itself only when the window is at least 144 columns wide, so in a narrower terminal use `/inventory`.
+The pane opens on its own in every chat. Type `/inventory` to open it yourself. Type `/graphify-box` to hide the Graphify box, and again to bring it back (it shows by default). In a terminal, Claude Code shows a pane that opens by itself only when the window is at least 144 columns wide, so in a narrower terminal use `/inventory`.
 
 ## Clawd, the pixel pet
 

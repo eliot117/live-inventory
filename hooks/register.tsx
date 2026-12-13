@@ -58,6 +58,8 @@ const graphAtom = atom({ plugin: 'live-inventory', key: 'graph' } as const, NO_G
 const titleAtom = atom({ plugin: 'live-inventory', key: 'title' } as const, '')
 const openKey = atom({ plugin: 'live-inventory', key: 'open' } as const, '')
 const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
+// Whether the Graphify box shows. /graphify-box turns it off and on, for every chat.
+const graphBoxAtom = atom({ plugin: 'live-inventory', key: 'graphBox' } as const, true)
 // Sections the person closed, and the first context file row shown. Kept per chat in $.state.
 const foldedAtom = atom({ plugin: 'live-inventory', key: 'folded' } as const, [] as string[])
 const lappedAtom = atom({ plugin: 'live-inventory', key: 'lapped' } as const, 0)
@@ -107,6 +109,9 @@ let seq = 0
 let off = false
 // "live-inventory:hidden": true in switches.json closes the pane and stops it opening by itself.
 let hidden = false
+// "live-inventory:graphify-box": false in switches.json hides the Graphify box. Shown by default.
+// Unknown until the first read, so that read always syncs the chat's saved state.
+let graphBox: boolean | undefined
 let switchTimer: unknown
 const seen = new Set<string>()
 let skillNames = new Set<string>()
@@ -809,7 +814,7 @@ async function seed($: EngineInterface) {
       const found = SLASH_RE.exec(m.text.trim())
       const name = found?.[1] ?? found?.[2]
       // A typed path such as /Users/... also starts with a slash: count only real commands.
-      if (name && name !== 'inventory') {
+      if (name && name !== 'inventory' && name !== GRAPH_BOX_COMMAND) {
         const skill = await isSkill($, name)
         const add: Hit[] = found?.[1] || commandInfo.has(name) || skill ? commandHits(name) : []
         if (skill) add.push({ kind: 'skill', name })
@@ -834,6 +839,8 @@ async function seed($: EngineInterface) {
 }
 
 const HIDE_KEY = `${NAME}:hidden`
+const GRAPH_BOX_KEY = `${NAME}:graphify-box`
+const GRAPH_BOX_COMMAND = 'graphify-box'
 const switchesPath = () => `${claudeDir}/mods/switches.json`
 
 async function readSwitches($: EngineInterface): Promise<Record<string, unknown>> {
@@ -847,13 +854,20 @@ async function readSwitch($: EngineInterface) {
   try {
     let next = false
     let nowHidden = false
+    let box = graphBox ?? true
     try {
       const json = await readSwitches($)
       next = json[NAME] === false
       nowHidden = json[HIDE_KEY] === true
+      box = json[GRAPH_BOX_KEY] !== false
     } catch {
       next = false
       nowHidden = hidden
+    }
+    if (box !== graphBox) {
+      graphBox = box
+      await update($, graphBoxAtom, () => box)
+      $.ui.invalidate('ui.render')
     }
     if (nowHidden && !hidden) await $.ui.close({ id: PANE }).catch(() => undefined)
     hidden = nowHidden
@@ -886,6 +900,25 @@ async function setHidden($: EngineInterface, value: boolean) {
   }
   hidden = value
   if (value) await $.ui.close({ id: PANE }).catch(() => undefined)
+}
+
+/** Shows or hides the Graphify box in every chat: false is saved, true clears the key (the default). */
+async function setGraphBox($: EngineInterface, value: boolean): Promise<boolean> {
+  let saved = true
+  try {
+    const json = await readSwitches($)
+    if (value) delete json[GRAPH_BOX_KEY]
+    else json[GRAPH_BOX_KEY] = false
+    await mkdirs($, `${claudeDirOf($)}/mods`)
+    await $.fs.write(switchesPath(), `${JSON.stringify(json, null, 2)}\n`)
+  } catch (err) {
+    await logError($, 'save graphify box', err)
+    saved = false
+  }
+  graphBox = value
+  await update($, graphBoxAtom, () => value)
+  $.ui.invalidate('ui.render')
+  return saved
 }
 
 const newest = <T extends { seq: number }>(rows: T[]) => [...rows].sort((a, b) => b.seq - a.seq)
@@ -930,7 +963,10 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     home = (await findPaths($)).home
     claudeDir = claudeDirOf($)
+    // A new chat in the same process re-syncs its own Graphify-box state on the first read.
+    graphBox = undefined
     await $.command.register({ name: 'inventory', description: 'Show the to-do list, files, connectors, plugins, skills and commands of this chat', immediate: true })
+    await $.command.register({ name: GRAPH_BOX_COMMAND, description: 'Turn the Graphify box in Live Inventory off or on', immediate: true })
     await readSwitch($)
     await keepOpen($)
     if (!switchTimer)
@@ -953,12 +989,19 @@ export const register: Register = on => {
     return { text: 'Opened the Live Inventory pane.' }
   })
 
+  on('command.run', { command: GRAPH_BOX_COMMAND }, async $ => {
+    const show = graphBox === false
+    const saved = await setGraphBox($, show)
+    const note = saved ? '' : ' Could not save it to switches.json, so this applies to this chat only.'
+    return { text: (show ? 'The Graphify box is on.' : 'The Graphify box is off. Run /graphify-box to turn it back on.') + note }
+  })
+
   // Every slash command, counted as it starts.
   on('command.run', async ($, e, next) => {
     const ran = await next(e)
     if (off) return ran
     try {
-      if (e.command !== 'inventory') {
+      if (e.command !== 'inventory' && e.command !== GRAPH_BOX_COMMAND) {
         if (!commandInfo.has(e.command)) await loadSources($)
         const hits = commandHits(e.command)
         const skill = await isSkill($, e.command)
@@ -1516,6 +1559,7 @@ export const register: Register = on => {
     )
 
     const graph = await read($, graphAtom)
+    const showGraph = await read($, graphBoxAtom)
     const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
     const graphBody = [
       graph.tooBig ? (
@@ -1604,7 +1648,7 @@ export const register: Register = on => {
         {section('plugins', 'Plugins', String(plugins.length), pluginBody)}
         {section('skills', 'Skills', String(skills.length), skillBody)}
         {section('commands', 'Commands', String(commands.length), commandBody)}
-        {section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody)}
+        {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody)}
       </Box>
     )
   })

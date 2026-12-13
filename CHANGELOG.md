@@ -2,8 +2,9 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.12.0] - 2026-12-13
 ### Added
+- `/graphify-box` turns the Graphify box off and on in every chat. It shows by default; off is saved as `"live-inventory:graphify-box": false` in `~/.claude/mods/switches.json`.
 - README Requirements: Graphify and Helper Desk listed as optional, with official links and Graphify's install steps.
 - MIT `LICENSE`, with the Ben AI and glowup credits.
 - `.claude-plugin/marketplace.json`: the repo is its own marketplace, so `claude plugin marketplace add eliot117/live-inventory` installs it.

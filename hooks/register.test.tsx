@@ -279,6 +279,39 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.command.run({ command: 'inventory', args: '' } as never)
     expect(JSON.parse(files[SW] ?? '{}'), '/inventory clears the flag').toEqual({})
   })
+
+  test(`/graphify-box turns the Graphify box off and on, shown by default (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const clock = setup(on, files, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    expect(await ui.find({ text: /No graph for this folder yet/ }), 'shown by default').toBeDefined()
+
+    const off = (await $.command.run({ command: 'graphify-box', args: '' } as never)) as { text?: string }
+    expect(off.text ?? '', 'says it is off').toMatch(/is off/)
+    expect(JSON.parse(files[SW] ?? '{}'), 'flag written').toEqual({ 'live-inventory:graphify-box': false })
+    await clock.settle()
+    expect(await ui.find({ text: /No graph for this folder yet/ }), 'box gone').toBeUndefined()
+
+    const back = (await $.command.run({ command: 'graphify-box', args: '' } as never)) as { text?: string }
+    expect(back.text ?? '', 'says it is on').toMatch(/is on/)
+    expect(JSON.parse(files[SW] ?? '{}'), 'flag cleared').toEqual({})
+    await clock.settle()
+    expect(await ui.find({ text: /No graph for this folder yet/ }), 'box back').toBeDefined()
+  })
+
+  test(`a saved graphify-box: false hides the box from the start (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const clock = setup(on, files, [], [])
+    files[SW] = JSON.stringify({ 'live-inventory:graphify-box': false })
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    expect(await ui.find({ text: /No graph for this folder yet/ }), 'hidden from the start').toBeUndefined()
+    const back = (await $.command.run({ command: 'graphify-box', args: '' } as never)) as { text?: string }
+    expect(back.text ?? '', 'first press turns it on').toMatch(/is on/)
+  })
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
