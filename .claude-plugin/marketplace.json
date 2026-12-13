@@ -1,0 +1,15 @@
+{
+  "name": "live-inventory",
+  "owner": {
+    "name": "eliot117",
+    "url": "https://github.com/eliot117"
+  },
+  "description": "Live Inventory, a Claude Code mod: a side pane listing what this chat used, with a live pixel-pet card",
+  "plugins": [
+    {
+      "name": "live-inventory",
+      "source": "./",
+      "description": "Side pane: to-do, context files, agents, connectors, plugins, skills and commands this chat used, with a live card of what Claude is doing"
+    }
+  ]
+}

@@ -5,6 +5,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and 
 ## [Unreleased]
 ### Added
 - MIT `LICENSE`, with the Ben AI and glowup credits.
+- `.claude-plugin/marketplace.json`: the repo is its own marketplace, so `claude plugin marketplace add eliot117/live-inventory` installs it.
+- Plugin icon (`.claude-plugin/icon.png`) and a GitHub social preview (`docs/media/social-preview.png`), drawn from the pet frames by `assets/build-social.py`.
+### Changed
+- README opens with a one-line pitch, the install commands and the pane clip.
+- README matches the code: boxes listed in pane order, To-do also reads Claude Code's own to-do and task tools, Agents includes nested sessions, and the Walking, Finished, Dancing, Panting and Panting walk rows say when each really plays. Notes the 144-column terminal width for a pane that opens by itself.
 - README screenshots and short clips: the pane, the live card and the box headers (in `docs/media/`).
 - README pet table: each animation with when it plays.
 - Pane tour clip and the two pane stills re-recorded from a new demo chat (idle yawn and popcorn, all boxes in use, three helpers).
