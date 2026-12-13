@@ -139,6 +139,8 @@ declare module 'claude-code' {
       team: Team
       /** The folder's Graphify graph, cut down for the box. */
       graph: GraphView
+      /** Whether the Graphify box shows; /graphify-box turns it off and on. */
+      graphBox: boolean
       /** The chat's name in the sidebar; '' until it has one. */
       title: string
     }
