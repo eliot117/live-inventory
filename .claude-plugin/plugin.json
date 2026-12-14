@@ -1,10 +1,10 @@
 {
   "name": "live-inventory",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "description": "Side pane: to-do, context files, agents, connectors, plugins, skills and commands this chat used, with a live card of what Claude is doing",
   "author": {
-    "name": "Ben AI",
-    "url": "https://www.benai.co"
+    "name": "eliot117",
+    "url": "https://github.com/eliot117"
   },
   "types": "./types/index.d.ts",
   "homepage": "https://github.com/eliot117/live-inventory",

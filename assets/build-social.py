@@ -1,4 +1,4 @@
-"""Draws .claude-plugin/icon.png (1024x1024) and docs/media/social-preview.png (1280x640) from the pet frames.
+"""Draws .claude-plugin/icon.png (1024x1024) and docs/media/social-preview.png (2560x1280) from the pet frames.
 
 Usage, from the repo root: python assets/build-social.py . docs/media/social-preview.png .claude-plugin/icon.png
 Needs Pillow and the Segoe UI fonts (Windows)."""
@@ -37,23 +37,40 @@ F = "C:/Windows/Fonts/"
 bold = lambda s: ImageFont.truetype(F + "segoeuib.ttf", s)
 reg = lambda s: ImageFont.truetype(F + "segoeui.ttf", s)
 
-# Social preview
-c = Image.new("RGBA", (1280, 640), BG)
+# Social preview, drawn at 2x: the name on the left, every box of the pane on the right in two columns
+Z = 2
+W, H = 1280 * Z, 640 * Z
+c = Image.new("RGBA", (W, H), BG)
 d = ImageDraw.Draw(c)
-p = pet("idle", 0, 13)
-c.alpha_composite(p, (80, 92))
-d.text((80, 285), "Live Inventory", font=bold(74), fill="#f4ece6")
-d.text((82, 392), "See everything your Claude Code chat used,", font=reg(27), fill="#c8c2bd")
-d.text((82, 432), "with a pixel pet acting out what Claude is doing.", font=reg(27), fill="#c8c2bd")
-d.text((82, 528), "MIT  ·  github.com/eliot117/live-inventory", font=bold(22), fill=ACCENT)
-shot = Image.open(f"{repo}/docs/media/pane-top.png").convert("RGBA")
-sw = 460
-shot = shot.resize((sw, round(shot.height * sw / shot.width)), Image.LANCZOS)
-shot = rounded(shot, 18)
-frame = Image.new("RGBA", (shot.width + 4, shot.height + 4), (0, 0, 0, 0))
-ImageDraw.Draw(frame).rounded_rectangle([0, 0, frame.width - 1, frame.height - 1], 20, fill="#3a2a24")
-frame.alpha_composite(shot, (2, 2))
-c.alpha_composite(frame, (1280 - 60 - frame.width, (640 - frame.height) // 2))
+p = pet("idle", 0, 10 * Z)
+c.alpha_composite(p, (34 * Z, 60 * Z))
+d.text((36 * Z, 222 * Z), "Live", font=bold(70 * Z), fill="#f4ece6")
+d.text((36 * Z, 294 * Z), "Inventory", font=bold(70 * Z), fill="#f4ece6")
+for i, line in enumerate(("See everything your", "Claude Code chat used,", "with a pixel pet acting out", "what Claude is doing.")):
+    d.text((38 * Z, (400 + 31 * i) * Z), line, font=reg(23 * Z), fill="#c8c2bd")
+d.text((38 * Z, 546 * Z), "MIT  ·  eliot117/live-inventory", font=bold(19 * Z), fill=ACCENT)
+
+media = f"{repo}/docs/media/"
+top = Image.open(media + "pane-top.png").convert("RGBA")
+low = Image.open(media + "pane-bottom.png").convert("RGBA")
+gif = Image.open(media + "graphify.gif")
+gif.seek(gif.n_frames // 2)
+COL = 410 * Z
+fit = lambda im: im.resize((COL, round(im.height * COL / im.width)), Image.LANCZOS)
+# Each crop is one box (the first holds the live card and the to-do list), without the scrollbar.
+left = [fit(top.crop((25, y0, 970, y1))) for y0, y1 in ((11, 553), (569, 831))]
+left.append(fit(gif.convert("RGBA").crop((19, 7, 728, 379))))
+right = [fit(low.crop((25, y0, 970, y1))) for y0, y1 in ((11, 373), (387, 621), (636, 926), (940, 1072), (1087, 1219))]
+PAD = 12 * Z
+high = sum(b.height for b in left) + 8 * Z * (len(left) - 1)
+x0, y0 = W - 22 * Z - 2 * COL - 3 * PAD, (H - high) // 2 - PAD
+d.rounded_rectangle([x0, y0, W - 22 * Z, y0 + high + 2 * PAD], 18 * Z, fill="#191919", outline="#3a2a24", width=2 * Z)
+for n, boxes in enumerate((left, right)):
+    gap = (high - sum(b.height for b in boxes)) / (len(boxes) - 1)
+    y = y0 + PAD
+    for b in boxes:
+        c.alpha_composite(b, (x0 + PAD + n * (COL + PAD), round(y)))
+        y += b.height + gap
 c.convert("RGB").save(sys.argv[2], optimize=True)
 
 # Icon: Clawd on a dark rounded square

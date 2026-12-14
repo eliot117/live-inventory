@@ -2,6 +2,11 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.13.1] - 2026-12-14
+### Changed
+- Plugin author is `eliot117`. The Ben AI credit stays in the README.
+- Social preview shows every box of the pane, the Graphify box included.
+
 ## [0.13.0] - 2026-12-14
 ### Changed
 - Agents box: each agent shows the model and effort of its last request (`Opus 5.5 · high · working`) instead of its type. They are what was really sent, after any other mod changed them; an agent shows only its status until its first request is answered.
