@@ -535,7 +535,7 @@ test('the terminal card keeps all nine counters', { timeoutMs: 30000 }, async ($
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
   expect(await ui.find({ text: /⬡/ }), 'the Graphify counter').toBeDefined()
-  expect(await ui.find({ text: /↯/ }), 'the Hooks counter').toBeDefined()
+  expect(await ui.find({ text: /</ }), 'the Hooks counter').toBeDefined()
 })
 
 const INSTALLED = '~/.claude/plugins/installed_plugins.json'

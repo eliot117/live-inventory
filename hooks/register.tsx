@@ -1533,7 +1533,7 @@ export const register: Register = on => {
           row(
             `s:${s.name}`,
             [
-              icon(`s:${s.name}`, () => kindIcon('skill', liveKey(s.name)), 'skill', '✦', SECTION_COLOR.skills, 16),
+              icon(`s:${s.name}`, () => kindIcon('skill', liveKey(s.name)), 'skill', KIND_GLYPH.skill, SECTION_COLOR.skills, 16),
               <Text key="n" wrap="truncate-end">
                 <Text color={SECTION_COLOR.skills}>/</Text>
                 {s.name}
@@ -1608,7 +1608,7 @@ export const register: Register = on => {
           row(
             `h:${fired.event}`,
             [
-              icon(`h:${fired.event}`, () => kindIcon('hook', false), 'hook', '↯', SECTION_COLOR.hooks, 16),
+              icon(`h:${fired.event}`, () => kindIcon('hook', false), 'hook', KIND_GLYPH.hook, SECTION_COLOR.hooks, 16),
               <Text key="n" wrap="truncate-end">{fired.event}</Text>,
             ],
             <Text dimColor>{`${fired.count}x`}</Text>,

@@ -2,6 +2,13 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.15.1] - 2026-12-14
+### Changed
+- A skill row carries the Skills box icon instead of a star.
+- The Hooks box and its rows use the Claude app's Code icon instead of Lightning.
+- A tool row carries the wrench the Claude app shows for a tool call.
+- README images and the social preview match.
+
 ## [0.15.0] - 2026-12-14
 ### Added
 - Hooks box under Commands, with the Claude app's Lightning icon: the hook events that fired in this chat and how many times. A hook that leaves no record in the transcript, or fires inside a subagent, is not counted.

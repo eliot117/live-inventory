@@ -75,27 +75,32 @@ ld.text((931, 1167), "1x", font=reg(23), fill="#96948e", anchor="ra")
 ld.rectangle([90, 1018, 600, 1052], fill=low.getpixel((600, 1035)))
 ld.text((92, 1035), "/", font=reg(23), fill="#e06c9f", anchor="lm")
 ld.text((92 + reg(23).getlength("/"), 1035), "caveman", font=reg(23), fill="#e6e4e0", anchor="lm")
-# The demo chat predates the Hooks box: it is drawn like the Commands box, with the Claude app's Lightning icon
+# The demo chat predates the Hooks box: it is drawn like the Commands box, with the Claude app's Code icon
 TEAL = "#3a9d9a"
-def bolt(size, color):
-    pts = [(11.9, 2.7), (5.1, 10.7), (5.6, 11.2), (9.4, 11.2), (8.1, 17.2), (8.6, 17.3), (14.9, 9.3), (14.4, 8.8), (10.6, 8.8), (11.9, 2.7)]
-    k = size / 14.6 * 4
+def code_icon(size, color):
+    # the Code icon on its 20-unit grid: two chevrons and a slash
+    k = size * 4 / 16
     im = Image.new("RGBA", (size * 4, size * 4), (0, 0, 0, 0))
-    q = [((x - 10) * k + size * 2, (y - 10) * k + size * 2) for x, y in pts]
-    ImageDraw.Draw(im).line(q, fill=color, width=round(1.4 * k), joint="curve")
+    d = ImageDraw.Draw(im)
+    w = round(1.5 * k)
+    for pts in ([(6.5, 6.5), (3, 10), (6.5, 13.5)], [(13.5, 6.5), (17, 10), (13.5, 13.5)], [(9, 16.4), (11, 3.6)]):
+        q = [((x - 10) * k + size * 2, (y - 10) * k + size * 2) for x, y in pts]
+        d.line(q, fill=color, width=w, joint="curve")
+        for x, y in q:
+            d.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=color)
     return im.resize((size, size), Image.LANCZOS)
 
 panel = low.getpixel((600, 1180))
 hooks = Image.new("RGBA", (945, 176), low.getpixel((12, 1150)))
 hd = ImageDraw.Draw(hooks)
 hd.rounded_rectangle([1, 1, 943, 174], 20, fill=panel, outline=TEAL, width=1)
-hooks.alpha_composite(bolt(36, TEAL), (26, 22))
+hooks.alpha_composite(code_icon(36, TEAL), (26, 22))
 hd.text((68, 41), "Hooks", font=bold(22), fill=TEAL, anchor="lm")
 hd.polygon([(790, 34), (812, 34), (801, 50)], fill="#e6e4e0")
 hd.text((861, 41), "2", font=bold(22), fill=TEAL, anchor="lm")
 for i, (name, n) in enumerate((("SessionStart", "1x"), ("Stop", "1x"))):
     y = 93 + 43 * i
-    hooks.alpha_composite(bolt(24, TEAL), (26, y - 12))
+    hooks.alpha_composite(code_icon(24, TEAL), (26, y - 12))
     hd.text((67, y), name, font=reg(23), fill="#e6e4e0", anchor="lm")
     hd.text((906, y), n, font=reg(23), fill="#96948e", anchor="rm")
 
@@ -114,7 +119,7 @@ for i, src in enumerate(order):
     edge = tuple(round(c * 0.45 + b * 0.55) for c, b in zip(Image.new("RGB", (1, 1), colors[i]).getpixel((0, 0)), back[:3]))
     td.rounded_rectangle([x, y, x + 96, y + 48], 16, fill=tint, outline=edge, width=2)
     if src is None:
-        top.alpha_composite(bolt(28, TEAL), (x + 9, y + 10))
+        top.alpha_composite(code_icon(28, TEAL), (x + 9, y + 10))
     else:
         icon_crop = old[src].crop((12, 10, 44, 40))
         fill = icon_crop.getpixel((0, 0))
