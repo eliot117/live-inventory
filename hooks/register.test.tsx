@@ -506,6 +506,38 @@ for (const surface of ['desktop', 'terminal'] as const) {
 }
 
 
+test('the hooks box counts each firing once, from the transcript', { timeoutMs: 30000 }, async ($, on) => {
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
+  const hook = (s: number, hookEvent: string, toolUseID: string, type = 'hook_success') => JSON.stringify({ timestamp: at(s), attachment: { type, hookEvent, toolUseID } })
+  const lines = [
+    hook(1, 'PreToolUse', 'toolu_a'),
+    hook(1, 'PreToolUse', 'toolu_a', 'hook_additional_context'),
+    hook(2, 'PreToolUse', 'toolu_b'),
+    hook(20, 'Stop', 'u1'),
+    hook(21, 'Stop', 'u1', 'hook_additional_context'),
+    JSON.stringify({ timestamp: at(24), subtype: 'stop_hook_summary', hookCount: 3, toolUseID: 'u2' }),
+    JSON.stringify({ timestamp: at(28), subtype: 'stop_hook_summary', hookCount: 3, toolUseID: 'u3' }),
+    '{"type":"user","message":"about \\"hook\\" words"}',
+    '',
+  ].join(String.fromCharCode(10))
+  const clock = setup(on, { '~/.claude/projects/-Users-test-vault/sid.jsonl': lines }, [], [])
+  on('fs.stat', async () => ({ value: { size: lines.length, mtimeMs: 1, kind: 'file', isLink: false } }) as never)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'terminal', isInteractive: true } as never)
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
+  for (const name of [/^PreToolUse$/, /^Stop$/]) expect(await ui.find({ type: 'Text', text: name }), String(name)).toBeDefined()
+  expect((await ui.findAll({ type: 'Text', text: /^2x$/ })).length, 'two tool calls, two stops').toBe(2)
+})
+
+test('the terminal card keeps all nine counters', { timeoutMs: 30000 }, async ($, on) => {
+  const clock = setup(on, {}, [], [])
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'terminal', isInteractive: true } as never)
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
+  expect(await ui.find({ text: /⬡/ }), 'the Graphify counter').toBeDefined()
+  expect(await ui.find({ text: /↯/ }), 'the Hooks counter').toBeDefined()
+})
+
 const INSTALLED = '~/.claude/plugins/installed_plugins.json'
 
 for (const surface of ['desktop', 'terminal'] as const) {
@@ -514,9 +546,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
-    const heads = await ui.findAll({ type: 'Text', text: /^(To-do|Context files|Agents|Connectors|Plugins|Skills|Commands|Graphify)$/ })
+    const heads = await ui.findAll({ type: 'Text', text: /^(To-do|Context files|Agents|Connectors|Plugins|Skills|Commands|Hooks|Graphify)$/ })
     const names = surface === 'desktop' ? (await titleRows(ui)).map(r => String(r.props.alt).replace(/ box.*$/, '')) : heads.map(h => h.text)
-    expect(names, 'order').toEqual(['To-do', 'Context files', 'Agents', 'Connectors', 'Plugins', 'Skills', 'Commands', 'Graphify'])
+    expect(names, 'order').toEqual(['To-do', 'Context files', 'Agents', 'Connectors', 'Plugins', 'Skills', 'Commands', 'Hooks', 'Graphify'])
   })
 
   test(`the plugins box says what of each plugin was used (${surface})`, { timeoutMs: 30000 }, async ($, on) => {

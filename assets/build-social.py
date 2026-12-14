@@ -57,7 +57,7 @@ low = Image.open(media + "pane-bottom.png").convert("RGBA")
 gif = Image.open(media + "graphify.gif")
 gif.seek(gif.n_frames // 2)
 # The left column is a little wider so both columns end level
-WL, WR = 436 * Z, 384 * Z
+WL, WR = 450 * Z, 360 * Z
 fit = lambda im, w: im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
 # The demo chat ran no slash command, so its empty line is replaced by one command row, drawn like a skill row
 icon = low.crop((52, 1120, 88, 1154)).resize((24, 23), Image.LANCZOS)
@@ -75,14 +75,58 @@ ld.text((931, 1167), "1x", font=reg(23), fill="#96948e", anchor="ra")
 ld.rectangle([90, 1018, 600, 1052], fill=low.getpixel((600, 1035)))
 ld.text((92, 1035), "/", font=reg(23), fill="#e06c9f", anchor="lm")
 ld.text((92 + reg(23).getlength("/"), 1035), "caveman", font=reg(23), fill="#e6e4e0", anchor="lm")
-# The live card counts that command too
+# The demo chat predates the Hooks box: it is drawn like the Commands box, with the Claude app's Lightning icon
+TEAL = "#3a9d9a"
+def bolt(size, color):
+    pts = [(11.9, 2.7), (5.1, 10.7), (5.6, 11.2), (9.4, 11.2), (8.1, 17.2), (8.6, 17.3), (14.9, 9.3), (14.4, 8.8), (10.6, 8.8), (11.9, 2.7)]
+    k = size / 14.6 * 4
+    im = Image.new("RGBA", (size * 4, size * 4), (0, 0, 0, 0))
+    q = [((x - 10) * k + size * 2, (y - 10) * k + size * 2) for x, y in pts]
+    ImageDraw.Draw(im).line(q, fill=color, width=round(1.4 * k), joint="curve")
+    return im.resize((size, size), Image.LANCZOS)
+
+panel = low.getpixel((600, 1180))
+hooks = Image.new("RGBA", (945, 176), low.getpixel((12, 1150)))
+hd = ImageDraw.Draw(hooks)
+hd.rounded_rectangle([1, 1, 943, 174], 20, fill=panel, outline=TEAL, width=1)
+hooks.alpha_composite(bolt(36, TEAL), (26, 22))
+hd.text((68, 41), "Hooks", font=bold(22), fill=TEAL, anchor="lm")
+hd.polygon([(790, 34), (812, 34), (801, 50)], fill="#e6e4e0")
+hd.text((861, 41), "2", font=bold(22), fill=TEAL, anchor="lm")
+for i, (name, n) in enumerate((("SessionStart", "1x"), ("Stop", "1x"))):
+    y = 93 + 43 * i
+    hooks.alpha_composite(bolt(24, TEAL), (26, y - 12))
+    hd.text((67, y), name, font=reg(23), fill="#e6e4e0", anchor="lm")
+    hd.text((906, y), n, font=reg(23), fill="#96948e", anchor="rm")
+
+# Nine counters go three across on the live card
+chips = [(48, 302), (203, 302), (48, 358), (203, 358), (48, 415), (203, 415), (48, 471), (203, 471)]
+old = [top.crop((x, y, x + 147, y + 49)) for x, y in chips]
+back = top.getpixel((40, 440))
 td = ImageDraw.Draw(top)
-td.rectangle([156, 481, 182, 509], fill=top.getpixel((130, 495)))
-td.text((178, 495), "1", font=bold(24), fill="#8b86b0", anchor="rm")
+td.rectangle([40, 296, 360, 528], fill=back)
+order = [0, 1, 2, 3, 4, 5, 6, None, 7]
+colors = ["#d77757", "#6c9bd2", "#c98a0c", "#7d8c5c", "#d1453b", "#e06c9f", "#8b86b0", TEAL, "#2e9e68"]
+values = ["5/5", "5", "3", "1", "2", "1", "1", "2", "461"]
+for i, src in enumerate(order):
+    x, y = 48 + i % 3 * 102, 329 + i // 3 * 57
+    tint = tuple(round(c * 0.2 + b * 0.8) for c, b in zip(Image.new("RGB", (1, 1), colors[i]).getpixel((0, 0)), back[:3]))
+    edge = tuple(round(c * 0.45 + b * 0.55) for c, b in zip(Image.new("RGB", (1, 1), colors[i]).getpixel((0, 0)), back[:3]))
+    td.rounded_rectangle([x, y, x + 96, y + 48], 16, fill=tint, outline=edge, width=2)
+    if src is None:
+        top.alpha_composite(bolt(28, TEAL), (x + 9, y + 10))
+    else:
+        icon_crop = old[src].crop((12, 10, 44, 40))
+        fill = icon_crop.getpixel((0, 0))
+        mask = Image.new("L", icon_crop.size, 0)
+        mask.putdata([255 if sum(abs(a - b) for a, b in zip(p[:3], fill[:3])) > 40 else 0 for p in icon_crop.getdata()])
+        top.paste(icon_crop, (x + 7, y + 9), mask)
+    td.text((x + 88, y + 25), values[i], font=bold(21 if i == 8 else 24), fill=colors[i], anchor="rm")
 # Each crop is one box (the first holds the live card and the to-do list), without the scrollbar.
 box = lambda im, y0, y1, w: fit(im.crop((25, y0, 970, y1)), w)
 left = [box(top, 11, 553, WL), box(top, 569, 831, WL), box(low, 11, 373, WL)]
 right = [box(low, y0, y1, WR) for y0, y1 in ((387, 621), (636, 926), (940, 1072), (1087, 1219))]
+right.append(fit(hooks, WR))
 right.append(fit(gif.convert("RGBA").crop((19, 7, 728, 379)), WR))
 PAD = 12 * Z
 high = max(sum(b.height for b in col) + 8 * Z * (len(col) - 1) for col in (left, right))

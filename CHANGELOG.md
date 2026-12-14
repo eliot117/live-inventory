@@ -2,6 +2,12 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.15.0] - 2026-12-14
+### Added
+- Hooks box under Commands, with the Claude app's Lightning icon: the hook events that fired in this chat and how many times. A hook that leaves no record in the transcript, or fires inside a subagent, is not counted.
+### Changed
+- With nine counters the live card shows them three across.
+
 ## [0.14.0] - 2026-12-14
 ### Changed
 - Every box counts the same way: `1x`, `2x` (was `1 use`, `×1`, `1 call`).

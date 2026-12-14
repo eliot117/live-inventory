@@ -1,6 +1,6 @@
 # Live Inventory
 
-**A side pane for Claude Code that lists everything the current chat has used (files, agents, connectors, plugins, skills, commands), with a pixel pet that acts out what Claude is doing right now.**
+**A side pane for Claude Code that lists everything the current chat has used (files, agents, connectors, plugins, skills, commands, hooks), with a pixel pet that acts out what Claude is doing right now.**
 
 [![MIT licence](https://img.shields.io/badge/licence-MIT-d77757)](LICENSE)
 [![Claude Code mod](https://img.shields.io/badge/Claude%20Code-mod-d77757)](https://code.claude.com/docs/en/plugins/mods/overview)
@@ -54,6 +54,7 @@ The boxes, top to bottom:
 - **Connectors**: MCP servers used, with their logos.
 - **Plugins**: plugins used, and what each one was used for.
 - **Skills** and **Commands**: the skills and slash commands that ran.
+- **Hooks**: the hook events that fired in this chat, each with how many times, read from the chat's transcript. A hook that leaves no record there (it prints nothing), or that fires inside a subagent, is not counted.
 - **Graphify**: a summary of `graphify-out/graph.json` when the project has one (see Requirements).
 
 The pane opens on its own in every chat. Type `/inventory` to open it yourself. Type `/graphify-box` to hide the Graphify box, and again to bring it back (it shows by default). In a terminal, Claude Code shows a pane that opens by itself only when the window is at least 144 columns wide, so in a narrower terminal use `/inventory`.

@@ -141,10 +141,21 @@ declare module 'claude-code' {
       graph: GraphView
       /** Whether the Graphify box shows; /graphify-box turns it off and on. */
       graphBox: boolean
+      /** Which hooks ran in this chat, from its transcript. */
+      hooks: Hooks
       /** The chat's name in the sidebar; '' until it has one. */
       title: string
     }
   }
+}
+
+/** Hook firings by event, and how far into the transcript they are read. */
+export type Hooks = {
+  sid: string
+  offset: number
+  rows: Array<{ event: string; count: number; at: number }>
+  /** Tool calls already counted. */
+  recent: string[]
 }
 
 /** One subagent or teammate this chat knows of. */

@@ -9,7 +9,7 @@
     {
       "name": "live-inventory",
       "source": "./",
-      "description": "Side pane: to-do, context files, agents, connectors, plugins, skills and commands this chat used, with a live card of what Claude is doing"
+      "description": "Side pane: to-do, context files, agents, connectors, plugins, skills, commands and hooks this chat used, with a live card of what Claude is doing"
     }
   ]
 }

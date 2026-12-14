@@ -4,6 +4,7 @@ import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan, PlanStep, PluginItem, PluginRow, Running, SkillRow, Team } from '../types'
 import type { GraphView } from '../types'
+import { NO_HOOKS, withHookRuns } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
 import { GRAPH_H, MAX_GRAPH_BYTES, NO_GRAPH, graphSvg, readGraph } from './graph'
 import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
@@ -23,7 +24,7 @@ const MAX_CALLS = 60
 // Context files show in a window this many rows tall; Up and Down move it.
 const FILE_WINDOW = 10
 const FILE_STEP = 5
-const SECTIONS = ['todo', 'files', 'agents', 'connectors', 'plugins', 'skills', 'commands', 'graph'] as const
+const SECTIONS = ['todo', 'files', 'agents', 'connectors', 'plugins', 'skills', 'commands', 'hooks', 'graph'] as const
 const OFF_LINE = 'Turned off. Open /mods to turn it on.'
 const NO_PLAN = 'No to-do list yet. Claude makes one for jobs with 3 or more steps.'
 // The plan tool helper-desk registers, and Claude's built-in list tools, all feed the To-do section.
@@ -61,6 +62,7 @@ const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
 // Whether the Graphify box shows. /graphify-box turns it off and on, for every chat.
 const graphBoxAtom = atom({ plugin: 'live-inventory', key: 'graphBox' } as const, true)
 // Sections the person closed, and the first context file row shown. Kept per chat in $.state.
+const hooksAtom = atom({ plugin: 'live-inventory', key: 'hooks' } as const, NO_HOOKS)
 const foldedAtom = atom({ plugin: 'live-inventory', key: 'folded' } as const, [] as string[])
 const lappedAtom = atom({ plugin: 'live-inventory', key: 'lapped' } as const, 0)
 // The pixel pet's moments: when a turn ended, a test ran, the chat was compacted, and the last activity.
@@ -504,11 +506,45 @@ async function readGraphFile($: EngineInterface) {
 }
 
 /** The chat's name as the sidebar shows it: the transcript repeats it, so its last part is enough. */
+async function transcriptOf($: EngineInterface) {
+  const sid = await $.session.id()
+  const cwd = await $.session.cwd()
+  return { sid, path: `${claudeDirOf($)}/projects/${cwd.replace(/[^a-zA-Z0-9]/g, '-')}/${sid}.jsonl` }
+}
+
+let readingHooks = false
+/** Counts the hooks the transcript records, reading only what was added since last time. */
+async function readHooks($: EngineInterface) {
+  if (readingHooks) return
+  readingHooks = true
+  try {
+    const { sid, path } = await transcriptOf($)
+    if (!(await $.fs.exists(path))) return
+    const size = (await $.fs.stat(path))?.size ?? 0
+    const saved = await read($, hooksAtom)
+    let next = saved.sid === sid && saved.offset <= size ? saved : { ...NO_HOOKS, sid }
+    const most = 4 * 1024 * 1024
+    while (next.offset < size) {
+      const length = Math.min(most, size - next.offset)
+      const text = String(await $.fs.read(path, { offset: next.offset, length }))
+      // Up to the last whole line; a line longer than one read is passed over.
+      const end = text.lastIndexOf('\n') + 1
+      if (!end && length < most) break
+      // A read that starts inside a character decodes each stray byte as U+FFFD, three bytes when encoded again.
+      const stray = /^\uFFFD*/.exec(text)![0].length
+      next = { ...withHookRuns(next, text.slice(0, end)), offset: next.offset + (end ? new TextEncoder().encode(text.slice(0, end)).length - 2 * stray : length) }
+    }
+    if (next !== saved) await update($, hooksAtom, () => next)
+  } catch (err) {
+    await logError($, 'hooks', err)
+  } finally {
+    readingHooks = false
+  }
+}
+
 async function readTitle($: EngineInterface) {
   try {
-    const sid = await $.session.id()
-    const cwd = await $.session.cwd()
-    const path = `${claudeDirOf($)}/projects/${cwd.replace(/[^a-zA-Z0-9]/g, '-')}/${sid}.jsonl`
+    const { path } = await transcriptOf($)
     if (!(await $.fs.exists(path))) return
     const size = (await $.fs.stat(path))?.size ?? 0
     const tail = 512 * 1024
@@ -977,10 +1013,12 @@ export const register: Register = on => {
       switchTimer = $.clock.every(3000, () => {
         void readSwitch($)
         if (!off) void readPlan($)
+        if (!off) void readHooks($)
       })
     void seed($)
       .then(() => readPlan($))
       .catch(err => logError($, 'seed', err))
+    void readHooks($)
     void loadMemoryFiles($).catch(err => logError($, 'memory', err))
     return next(e)
   })
@@ -1563,6 +1601,21 @@ export const register: Register = on => {
       ))
     )
 
+    // Hook events that fired in this chat, the latest first.
+    const hooks = [...(await read($, hooksAtom)).rows].sort((a, b) => b.at - a.at)
+    const hookBody = hooks.length
+      ? capped(hooks, fired =>
+          row(
+            `h:${fired.event}`,
+            [
+              icon(`h:${fired.event}`, () => kindIcon('hook', false), 'hook', '↯', SECTION_COLOR.hooks, 16),
+              <Text key="n" wrap="truncate-end">{fired.event}</Text>,
+            ],
+            <Text dimColor>{`${fired.count}x`}</Text>,
+          ),
+        )
+      : empty('noh', 'No hooks have run yet')
+
     const graph = await read($, graphAtom)
     const showGraph = await read($, graphBoxAtom)
     const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
@@ -1591,6 +1644,7 @@ export const register: Register = on => {
       { id: 'plugins', value: String(plugins.length), live: isLive('plugins') },
       { id: 'skills', value: String(skills.length), live: isLive('skills') },
       { id: 'commands', value: String(commands.length), live: isLive('commands') },
+      { id: 'hooks', value: String(hooks.length), live: false },
       { id: 'graph', value: graph.nodes ? String(graph.nodes) : String(asked), live: liveKey('graphify') },
     ]
     const textWidth = cardCols - 4
@@ -1617,9 +1671,9 @@ export const register: Register = on => {
         ) : (
           [
             <Text key="s" color={ACCENT}>{working ? '✳' : '○'}</Text>,
-            ...[0, 2, 4, 6].map(i => (
+            ...[0, 3, 6].map(i => (
               <Box key={`c${i}`} flexDirection="row" gap={1}>
-                {chips.slice(i, i + 2).map(c => (
+                {chips.slice(i, i + 3).map(c => (
                   <Text key={c.id} color={SECTION_COLOR[c.id]}>{`${SECTION_GLYPH[c.id]} ${c.value}`}</Text>
                 ))}
               </Box>
@@ -1653,6 +1707,7 @@ export const register: Register = on => {
         {section('plugins', 'Plugins', String(plugins.length), pluginBody)}
         {section('skills', 'Skills', String(skills.length), skillBody)}
         {section('commands', 'Commands', String(commands.length), commandBody)}
+        {section('hooks', 'Hooks', String(hooks.length), hookBody)}
         {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody)}
       </Box>
     )

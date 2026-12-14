@@ -12,14 +12,15 @@ export const OLIVE = '#788c5d'
 export const FIG = '#c46686'
 export const KRAFT = '#c08a5a'
 export const HEATHER = '#8b87b8'
+const TEAL = '#3a9d9a'
 export const CLOUD = '#b0aea5'
 export const RED = '#d1453b'
 export const PINK = '#e06c9f'
 export const AMBER = '#ca8a04'
 export const GRAPH = '#2f9e66'
 
-export type SectionId = 'todo' | 'files' | 'agents' | 'connectors' | 'plugins' | 'skills' | 'commands' | 'graph'
-export type ItemKind = 'skill' | 'command' | 'tool' | 'helper'
+export type SectionId = 'todo' | 'files' | 'agents' | 'connectors' | 'plugins' | 'skills' | 'commands' | 'hooks' | 'graph'
+export type ItemKind = 'skill' | 'command' | 'tool' | 'helper' | 'hook'
 
 export const SECTION_COLOR: Record<SectionId, string> = {
   todo: CLAY,
@@ -29,12 +30,13 @@ export const SECTION_COLOR: Record<SectionId, string> = {
   plugins: RED,
   skills: PINK,
   commands: HEATHER,
+  hooks: TEAL,
   graph: GRAPH,
 }
 /** Terminal stand-ins for the drawn icons. */
-export const SECTION_GLYPH: Record<SectionId, string> = { todo: '☑', files: '▤', agents: '◉', connectors: '⚡', plugins: '❖', skills: '✦', commands: '⌘', graph: '⬡' }
-export const KIND_COLOR: Record<ItemKind, string> = { skill: PINK, command: HEATHER, tool: OLIVE, helper: CLAY }
-export const KIND_GLYPH: Record<ItemKind, string> = { skill: '✦', command: '⌘', tool: '⚒', helper: '◆' }
+export const SECTION_GLYPH: Record<SectionId, string> = { todo: '☑', files: '▤', agents: '◉', connectors: '⚡', plugins: '❖', skills: '✦', commands: '⌘', hooks: '↯', graph: '⬡' }
+export const KIND_COLOR: Record<ItemKind, string> = { skill: PINK, command: HEATHER, tool: OLIVE, helper: CLAY, hook: TEAL }
+export const KIND_GLYPH: Record<ItemKind, string> = { skill: '✦', command: '⌘', tool: '⚒', helper: '◆', hook: '↯' }
 
 // 24 by 24 line icons.
 const PATHS: Record<SectionId | ItemKind, string> = {
@@ -45,6 +47,9 @@ const PATHS: Record<SectionId | ItemKind, string> = {
   plugins: 'M9 2.5V8M15 2.5V8M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v5',
   skills: 'M5 15V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v10M17 16H11v1a3 3 0 0 1-6 0M8 20h10a3 3 0 0 0 3-3v-1h-4M8.5 10c1-2 2-2 2.500 0s1.500 1 2.500-1',
   commands: 'M3 5h18v14H3zM7 9l3 3-3 3M13 15h4',
+  // Hooks: the Lightning icon the Claude app shows for a plugin's hooks.
+  hooks: 'M13.703  9.276L14.284  4.824h0c0.12-0.852 0.168-1.284 0.036-1.452-0.108-0.156-0.288-0.24-0.48-0.216-0.216 0.012-0.492 0.336-1.056 0.996l-6.636  7.62c-0.396 0.456-0.588 0.684-0.588 0.876-0.012 0.168 0.06 0.324 0.192 0.432 0.144 0.12 0.456 0.12 1.056 0.12h2.16c0.528  0  0.792  0  0.984 0.108 0.168 0.096 0.3 0.24 0.372 0.42 0.084 0.204 0.048 0.468-0.024 0.996l-0.576  4.452c-0.12 0.852-0.168  1.284-0.036  1.452 0.108 0.156 0.288 0.24 0.48 0.216 0.216-0.012 0.492-0.336 1.068-0.996l6.624-7.62c0.396-0.456 0.588-0.684 0.6-0.876  0-0.168-0.072-0.324-0.204-0.432-0.144-0.12-0.444-0.12-1.056-0.12h-2.16c-0.528  0-0.792  0-0.984-0.108-0.168-0.096-0.3-0.24-0.372-0.42-0.084-0.204-0.048-0.468 0.024-0.996Z',
+  hook: 'M13.703  9.276L14.284  4.824h0c0.12-0.852 0.168-1.284 0.036-1.452-0.108-0.156-0.288-0.24-0.48-0.216-0.216 0.012-0.492 0.336-1.056 0.996l-6.636  7.62c-0.396 0.456-0.588 0.684-0.588 0.876-0.012 0.168 0.06 0.324 0.192 0.432 0.144 0.12 0.456 0.12 1.056 0.12h2.16c0.528  0  0.792  0  0.984 0.108 0.168 0.096 0.3 0.24 0.372 0.42 0.084 0.204 0.048 0.468-0.024 0.996l-0.576  4.452c-0.12 0.852-0.168  1.284-0.036  1.452 0.108 0.156 0.288 0.24 0.48 0.216 0.216-0.012 0.492-0.336 1.068-0.996l6.624-7.62c0.396-0.456 0.588-0.684 0.6-0.876  0-0.168-0.072-0.324-0.204-0.432-0.144-0.12-0.444-0.12-1.056-0.12h-2.16c-0.528  0-0.792  0-0.984-0.108-0.168-0.096-0.3-0.24-0.372-0.42-0.084-0.204-0.048-0.468 0.024-0.996Z',
   agents: 'M5 9h14v10H5zM12 5v4M9 13h.01M15 13h.01M9 16h6',
   graph: 'M6 6h.01M18 8h.01M9 18h.01M17 17h.01M6 6l12 2M6 6l3 12M18 8l-1 9M9 18l8-1M18 8L9 18',
   skill: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z',
@@ -259,16 +264,19 @@ export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose })
   const mid = CARD_W / 2
   const track =
     `<rect x="5" y="111" width="140" height="11" rx="5.5" fill="${CLOUD}" opacity="0.3"/>` + (working ? sweep(5, 111, 140, 11, CLAY, 1) : '')
+  // Nine counters go three across; fewer stay two across.
+  const cols = chips.length > 8 ? 3 : 2
+  const [w, step, top] = cols === 3 ? [46, 49, 143] : [70, 74, 130]
   const grid = chips
     .map((c, i) => {
-      const x = i % 2 ? 77 : 3
-      const y = 130 + Math.floor(i / 2) * 27
+      const x = 3 + (i % cols) * step
+      const y = top + Math.floor(i / cols) * 27
       const color = SECTION_COLOR[c.id]
       return (
-        `<rect x="${x}" y="${y}" width="70" height="23" rx="8" fill="${color}" fill-opacity="${c.live ? 0.4 : 0.2}" stroke="${color}" stroke-opacity="0.45"/>` +
-        (c.live ? lap(x, y, 70, 23, 8, color) : '') +
-        iconAt(c.id, x + 8, y + 5, 13, color, 2.4) +
-        `<text x="${x + 62}" y="${y + 16}" text-anchor="end" ${FONT} font-size="12" font-weight="700" fill="${color}">${esc(c.value)}</text>`
+        `<rect x="${x}" y="${y}" width="${w}" height="23" rx="8" fill="${color}" fill-opacity="${c.live ? 0.4 : 0.2}" stroke="${color}" stroke-opacity="0.45"/>` +
+        (c.live ? lap(x, y, w, 23, 8, color) : '') +
+        iconAt(c.id, x + (cols === 3 ? 4 : 8), y + 5, 13, color, 2.4) +
+        `<text x="${x + w - (cols === 3 ? 4 : 8)}" y="${y + 16}" text-anchor="end" ${FONT} font-size="${cols === 3 && c.value.length > 3 ? (c.value.length > 4 ? 9 : 10) : 12}" font-weight="700" fill="${color}">${esc(c.value)}</text>`
       )
     })
     .join('')
