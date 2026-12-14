@@ -98,10 +98,11 @@ hooks.alpha_composite(code_icon(36, TEAL), (26, 22))
 hd.text((68, 41), "Hooks", font=bold(22), fill=TEAL, anchor="lm")
 hd.polygon([(790, 34), (812, 34), (801, 50)], fill="#e6e4e0")
 hd.text((861, 41), "2", font=bold(22), fill=TEAL, anchor="lm")
-for i, (name, n) in enumerate((("SessionStart", "1x"), ("Stop", "1x"))):
+for i, (name, event, n) in enumerate((("load-context", "SessionStart", "1x"), ("notify-done", "Stop", "1x"))):
     y = 93 + 43 * i
     hooks.alpha_composite(code_icon(24, TEAL), (26, y - 12))
     hd.text((67, y), name, font=reg(23), fill="#e6e4e0", anchor="lm")
+    hd.text((67 + hd.textlength(name + "  ", font=reg(23)), y), event, font=reg(23), fill="#96948e", anchor="lm")
     hd.text((906, y), n, font=reg(23), fill="#96948e", anchor="rm")
 
 # Nine counters go three across on the live card

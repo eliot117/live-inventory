@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.16.0] - 2026-12-14
+### Changed
+- The Hooks box lists each hook by name, with its event in grey. Names come from your settings, since the transcript hides most commands: a mod's hook shows as `mod hook`, a plugin's as `plugin hook`.
+
 ## [0.15.1] - 2026-12-14
 ### Changed
 - A skill row carries the Skills box icon instead of a star.

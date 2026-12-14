@@ -506,9 +506,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
 }
 
 
-test('the hooks box counts each firing once, from the transcript', { timeoutMs: 30000 }, async ($, on) => {
+test('the hooks box names each hook and counts each firing once', { timeoutMs: 30000 }, async ($, on) => {
   const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
-  const hook = (s: number, hookEvent: string, toolUseID: string, type = 'hook_success') => JSON.stringify({ timestamp: at(s), attachment: { type, hookEvent, toolUseID } })
+  const hook = (s: number, hookEvent: string, toolUseID: string, type = 'hook_success') => JSON.stringify({ timestamp: at(s), attachment: { type, hookEvent, hookName: hookEvent === 'Stop' ? 'Stop' : `${hookEvent}:Bash`, toolUseID } })
   const lines = [
     hook(1, 'PreToolUse', 'toolu_a'),
     hook(1, 'PreToolUse', 'toolu_a', 'hook_additional_context'),
@@ -522,10 +522,13 @@ test('the hooks box counts each firing once, from the transcript', { timeoutMs: 
   ].join(String.fromCharCode(10))
   const clock = setup(on, { '~/.claude/projects/-Users-test-vault/sid.jsonl': lines }, [], [])
   on('fs.stat', async () => ({ value: { size: lines.length, mtimeMs: 1, kind: 'file', isLink: false } }) as never)
+  const run = (command: string, matcher?: string) => ({ matcher, hooks: [{ type: 'command', command }] })
+  const hooks = { PreToolUse: [run('bash C:/h/bash-guard.sh'), run('bash C:/h/other.sh', 'Write')], Stop: [run('bash "~/h/vault-reminder.sh"')] }
+  on('settings.read', async () => ({ value: { hooks } }) as never)
   await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'terminal', isInteractive: true } as never)
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
-  for (const name of [/^PreToolUse$/, /^Stop$/]) expect(await ui.find({ type: 'Text', text: name }), String(name)).toBeDefined()
+  for (const name of [/^bash-guard  PreToolUse$/, /^vault-reminder  Stop$/]) expect(await ui.find({ type: 'Text', text: name }), String(name)).toBeDefined()
   expect((await ui.findAll({ type: 'Text', text: /^2x$/ })).length, 'two tool calls, two stops').toBe(2)
 })
 

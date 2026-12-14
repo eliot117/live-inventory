@@ -153,7 +153,7 @@ declare module 'claude-code' {
 export type Hooks = {
   sid: string
   offset: number
-  rows: Array<{ event: string; count: number; at: number }>
+  rows: Array<{ event: string; name: string; count: number; at: number }>
   /** Tool calls already counted. */
   recent: string[]
 }

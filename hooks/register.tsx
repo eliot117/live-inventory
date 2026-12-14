@@ -4,7 +4,7 @@ import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan, PlanStep, PluginItem, PluginRow, Running, SkillRow, Team } from '../types'
 import type { GraphView } from '../types'
-import { NO_HOOKS, withHookRuns } from './hookruns'
+import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
 import { GRAPH_H, MAX_GRAPH_BYTES, NO_GRAPH, graphSvg, readGraph } from './graph'
 import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
@@ -522,7 +522,14 @@ async function readHooks($: EngineInterface) {
     if (!(await $.fs.exists(path))) return
     const size = (await $.fs.stat(path))?.size ?? 0
     const saved = await read($, hooksAtom)
-    let next = saved.sid === sid && saved.offset <= size ? saved : { ...NO_HOOKS, sid }
+    // Rows saved before hooks had names are read again from the start.
+    let next = saved.sid === sid && saved.offset <= size && saved.rows.every(r => r.name) ? saved : { ...NO_HOOKS, sid }
+    let configured: Configured = {}
+    try {
+      configured = ((await $.settings.read()) as { hooks?: Configured }).hooks ?? {}
+    } catch (err) {
+      await logError($, 'hook settings', err)
+    }
     const most = 4 * 1024 * 1024
     while (next.offset < size) {
       const length = Math.min(most, size - next.offset)
@@ -532,7 +539,7 @@ async function readHooks($: EngineInterface) {
       if (!end && length < most) break
       // A read that starts inside a character decodes each stray byte as U+FFFD, three bytes when encoded again.
       const stray = /^\uFFFD*/.exec(text)![0].length
-      next = { ...withHookRuns(next, text.slice(0, end)), offset: next.offset + (end ? new TextEncoder().encode(text.slice(0, end)).length - 2 * stray : length) }
+      next = { ...withHookRuns(next, text.slice(0, end), configured), offset: next.offset + (end ? new TextEncoder().encode(text.slice(0, end)).length - 2 * stray : length) }
     }
     if (next !== saved) await update($, hooksAtom, () => next)
   } catch (err) {
@@ -1606,10 +1613,13 @@ export const register: Register = on => {
     const hookBody = hooks.length
       ? capped(hooks, fired =>
           row(
-            `h:${fired.event}`,
+            `h:${fired.event}:${fired.name}`,
             [
-              icon(`h:${fired.event}`, () => kindIcon('hook', false), 'hook', KIND_GLYPH.hook, SECTION_COLOR.hooks, 16),
-              <Text key="n" wrap="truncate-end">{fired.event}</Text>,
+              icon(`h:${fired.event}:${fired.name}`, () => kindIcon('hook', false), 'hook', KIND_GLYPH.hook, SECTION_COLOR.hooks, 16),
+              <Text key="n" wrap="truncate-end">
+                {fired.name}
+                <Text dimColor>{`  ${fired.event}`}</Text>
+              </Text>,
             ],
             <Text dimColor>{`${fired.count}x`}</Text>,
           ),
