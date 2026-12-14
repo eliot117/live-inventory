@@ -37,7 +37,8 @@ F = "C:/Windows/Fonts/"
 bold = lambda s: ImageFont.truetype(F + "segoeuib.ttf", s)
 reg = lambda s: ImageFont.truetype(F + "segoeui.ttf", s)
 
-# Social preview, drawn at 2x: the name on the left, every box of the pane on the right in two columns
+# Social preview, drawn at 2x: the name on the left, every box on the right in pane order, down each column
+# (live card and to-do, files, agents; then connectors, plugins, skills, commands, graphify)
 Z = 2
 W, H = 1280 * Z, 640 * Z
 c = Image.new("RGBA", (W, H), BG)
@@ -55,21 +56,37 @@ top = Image.open(media + "pane-top.png").convert("RGBA")
 low = Image.open(media + "pane-bottom.png").convert("RGBA")
 gif = Image.open(media + "graphify.gif")
 gif.seek(gif.n_frames // 2)
-COL = 410 * Z
-fit = lambda im: im.resize((COL, round(im.height * COL / im.width)), Image.LANCZOS)
+# The left column is a little wider so both columns end level
+WL, WR = 436 * Z, 384 * Z
+fit = lambda im, w: im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
+# The demo chat ran no slash command, so its empty line is replaced by one command row, drawn like a skill row
+icon = low.crop((52, 1120, 88, 1154)).resize((24, 23), Image.LANCZOS)
+ld = ImageDraw.Draw(low)
+ld.rectangle([30, 1158, 960, 1212], fill=low.getpixel((600, 1180)))
+ld.rectangle([840, 1120, 912, 1152], fill=low.getpixel((600, 1136)))
+ld.text((881, 1124), "1", font=bold(22), fill="#8b86b0")
+low.alpha_composite(icon, (53, 1171))
+ld.text((92, 1167), "/", font=reg(23), fill="#8b86b0")
+ld.text((92 + reg(23).getlength("/"), 1167), "inventory", font=reg(23), fill="#e6e4e0")
+ld.text((931, 1167), "×1 22:55", font=reg(22), fill="#8f8d84", anchor="ra")
+# The live card counts that command too
+td = ImageDraw.Draw(top)
+td.rectangle([156, 481, 182, 509], fill=top.getpixel((130, 495)))
+td.text((178, 495), "1", font=bold(24), fill="#8b86b0", anchor="rm")
 # Each crop is one box (the first holds the live card and the to-do list), without the scrollbar.
-left = [fit(top.crop((25, y0, 970, y1))) for y0, y1 in ((11, 553), (569, 831))]
-left.append(fit(gif.convert("RGBA").crop((19, 7, 728, 379))))
-right = [fit(low.crop((25, y0, 970, y1))) for y0, y1 in ((11, 373), (387, 621), (636, 926), (940, 1072), (1087, 1219))]
+box = lambda im, y0, y1, w: fit(im.crop((25, y0, 970, y1)), w)
+left = [box(top, 11, 553, WL), box(top, 569, 831, WL), box(low, 11, 373, WL)]
+right = [box(low, y0, y1, WR) for y0, y1 in ((387, 621), (636, 926), (940, 1072), (1087, 1219))]
+right.append(fit(gif.convert("RGBA").crop((19, 7, 728, 379)), WR))
 PAD = 12 * Z
-high = sum(b.height for b in left) + 8 * Z * (len(left) - 1)
-x0, y0 = W - 22 * Z - 2 * COL - 3 * PAD, (H - high) // 2 - PAD
+high = max(sum(b.height for b in col) + 8 * Z * (len(col) - 1) for col in (left, right))
+x0, y0 = W - 22 * Z - WL - WR - 3 * PAD, (H - high) // 2 - PAD
 d.rounded_rectangle([x0, y0, W - 22 * Z, y0 + high + 2 * PAD], 18 * Z, fill="#191919", outline="#3a2a24", width=2 * Z)
 for n, boxes in enumerate((left, right)):
     gap = (high - sum(b.height for b in boxes)) / (len(boxes) - 1)
     y = y0 + PAD
     for b in boxes:
-        c.alpha_composite(b, (x0 + PAD + n * (COL + PAD), round(y)))
+        c.alpha_composite(b, (x0 + PAD + n * (WL + PAD), round(y)))
         y += b.height + gap
 c.convert("RGB").save(sys.argv[2], optimize=True)
 
