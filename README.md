@@ -1,5 +1,7 @@
 # Live Inventory
 
+![Live Inventory: the whole pane with every box, next to the name and tagline](docs/media/social-preview.png)
+
 **A side pane for Claude Code that lists everything the current chat has used (files, agents, connectors, plugins, skills, commands, hooks), with a pixel pet that acts out what Claude is doing right now.**
 
 [![MIT licence](https://img.shields.io/badge/licence-MIT-d77757)](LICENSE)
