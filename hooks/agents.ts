@@ -27,6 +27,36 @@ export const withStatus = (team: Team, id: string, status: AgentRow['status']): 
   agents: team.agents.map(a => (a.id === id ? { ...a, status } : a)),
 })
 
+/** What the engine's list says of an agent's last request. */
+type Asked = { id: string; lastRequest?: { model?: string; effort?: string | number } }
+
+/**
+ * Notes the model and effort each known agent last ran at. The engine records them as the request went out, after any
+ * mod changed them. Returns the same team when nothing changed.
+ */
+export function withModels(team: Team, list: Asked[]): Team {
+  const asked = new Map(list.map(a => [a.id, a.lastRequest]))
+  let changed = false
+  const agents = team.agents.map(a => {
+    const last = asked.get(a.id)
+    if (!last?.model) return a
+    const effort = last.effort === undefined ? undefined : String(last.effort)
+    if (a.model === last.model && a.effort === effort) return a
+    changed = true
+    const { effort: _old, ...rest } = a
+    return { ...rest, model: last.model, ...(effort === undefined ? {} : { effort }) }
+  })
+  return changed ? { ...team, agents } : team
+}
+
+/** "claude-opus-5-5-20260101" as "Opus 5.5"; a model that is not Claude's keeps its id. */
+export function modelName(id: string): string {
+  const m = /claude-(?:(\d+)(?:-(\d{1,2}))?-)?([a-z]+)(?:-(\d{1,2})(?:-(\d{1,2}))?)?(?![a-z\d])/i.exec(id)
+  if (!m) return id
+  const version = [m[1] ?? m[4], m[1] ? m[2] : m[5]].filter(Boolean).join('.')
+  return `${m[3]![0]!.toUpperCase()}${m[3]!.slice(1)}${version ? ` ${version}` : ''}`
+}
+
 /** The engine lists no such agent any more, so it is not working. */
 export const closeMissing = (team: Team, listed: Set<string>): Team => ({
   ...team,
@@ -87,7 +117,7 @@ export function treeOf(team: Team): TreeRow[] {
         parent,
         kind: 'agent',
         name: a.name || a.type || 'agent',
-        note: `${a.type || 'agent'} · ${a.status}`,
+        note: [a.model && modelName(a.model), a.effort, a.status].filter(Boolean).join(' · '),
         hue: a.hue,
         working: a.status === 'working',
         failed: a.status === 'failed',

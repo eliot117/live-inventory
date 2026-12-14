@@ -155,6 +155,10 @@ export type AgentRow = {
   name: string
   type: string
   status: 'working' | 'done' | 'failed'
+  /** The model that answered its last request, as an id; absent before the first. */
+  model?: string
+  /** The effort that request carried; absent when none was sent. */
+  effort?: string
   /** Which of Helper Desk's crab colours it wears. */
   hue: number
 }

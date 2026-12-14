@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
-import { NO_TEAM, treeOf, treeSvg, withAgent, withSession } from './agents'
+import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
 import { progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset } from './art'
 const MEMORY = [
   { path: '/Users/test/vault/CLAUDE.md', type: 'Project', tokens: 500 },
@@ -452,7 +452,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     }
   })
 
-  test(`no plan shows one dim line; context files count the files read (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`no plan shows one dim line; context files has no Files read line (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const clock = setup(on, {}, [], [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
@@ -465,7 +465,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(empty, 'the empty line').toBeDefined()
     expect(empty?.props.dimColor, 'dim').toBe(true)
     expect(await ui.find({ text: /of \d+$/ }), 'no count without a plan').toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: /^Files read$/ }), 'Files read line').toBeDefined()
+    expect(await ui.find({ text: /offer\.md/ }), 'the file shows').toBeDefined()
+    expect(await ui.find({ text: /Files read/ }), 'no Files read line').toBeUndefined()
   })
 }
 
@@ -689,7 +690,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     on('agent.list', async () =>
       ({
         value: [
-          { id: 'a1', description: 'Review the mod', type: 'reviewer', status: 'running' },
+          { id: 'a1', description: 'Review the mod', type: 'reviewer', status: 'running', model: 'claude-sonnet-5-5', effort: 'low', lastRequest: { at: 1, model: 'claude-opus-5-5', effort: 'high' } },
           { id: 'a2', parentId: 'a1', description: 'Read the files', type: 'Explore', status: 'completed' },
         ],
       }) as never,
@@ -703,10 +704,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') {
       const svgs = await ui.findAll({ type: 'Svg' })
       const bands = svgs.filter(s => /viewBox="0 (0|40|80|120) \d+ 40"/.test(String(s.props.source)))
-      expect(bands.map(s => String(s.props.alt)).join('; '), 'all three').toMatch(/Read the files.*Fix the docs, nested session . started/)
+      expect(bands.map(s => String(s.props.alt)).join('; '), 'all three').toMatch(/Review the mod, Opus 5\.5 . high . working; Read the files, done; Fix the docs, nested session . started/)
       expect(bands.map(s => String(s.props.source)).join(''), 'a line per link').toMatch(/(<path d="M[^"]+Q[\s\S]*){3}/)
     } else {
-      expect(await ui.find({ text: /^ {3}.. Read the files/ }), 'the child is indented').toBeDefined()
+      expect(await ui.find({ text: /Review the mod \(Opus 5\.5 . high . working\)/ }), 'the model and effort that were sent').toBeDefined()
+      expect(await ui.find({ text: /^ {3}.. Read the files \(done\)/ }), 'the child is indented').toBeDefined()
       expect(await ui.find({ text: /Fix the docs \(nested session/ }), 'the session shows').toBeDefined()
     }
     expect(await ui.find({ key: 'agent-open-1' }), 'each agent has Open').toBeDefined()
@@ -737,6 +739,32 @@ for (const surface of ['desktop', 'terminal'] as const) {
     }
   })
 }
+
+test("a helper's model and effort show as soon as it calls a tool, and its status stays", { timeoutMs: 30000 }, async ($, on) => {
+  const clock = setup(on, {}, [], [])
+  let lastRequest: unknown
+  on('agent.list', async () => ({ value: [{ id: 'a1', description: 'Look around', type: 'Explore', status: 'running', ...(lastRequest ? { lastRequest } : {}) }] }) as never)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'terminal', isInteractive: true } as never)
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
+  expect(await ui.find({ text: /Look around \(working\)/ }), 'before its first request').toBeDefined()
+  lastRequest = { at: 1, model: 'claude-haiku-5-5-20260101' }
+  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+  await call({ tool: 'Read', tool_use_id: 'm1', agentId: 'a1', file_path: '/Users/test/x/a.md' })
+  await clock.settle()
+  expect(await ui.find({ text: /Look around \(Haiku 5\.5 . working\)/ }), 'no effort sent, none shown').toBeDefined()
+})
+
+test('models read by name, and a change of model drops the old effort', () => {
+  const names = { 'claude-opus-5-5': 'Opus 5.5', 'claude-haiku-5-5-20260101': 'Haiku 5.5', 'claude-opus-4-20250514': 'Opus 4', 'claude-3-5-sonnet-20241022': 'Sonnet 3.5', 'claude-3-opus-20240229': 'Opus 3', 'us.anthropic.claude-opus-5-5-v1:0': 'Opus 5.5', 'claude-opus-5-5[1m]': 'Opus 5.5', 'gpt-x': 'gpt-x' }
+  for (const [id, name] of Object.entries(names)) expect(modelName(id), id).toBe(name)
+  const one = withAgent(NO_TEAM, { id: 'a', parentId: '', name: 'n', type: 't', status: 'working' })
+  const high = withModels(one, [{ id: 'a', lastRequest: { model: 'claude-opus-5-5', effort: 'high' } }])
+  expect(treeOf(high)[0]!.note).toBe('Opus 5.5 · high · working')
+  expect(withModels(high, [{ id: 'a' }]), 'a list without a request keeps what is known').toBe(high)
+  expect(treeOf(withModels(high, [{ id: 'a', lastRequest: { model: 'claude-haiku-5-5' } }]))[0]!.note).toBe('Haiku 5.5 · working')
+  expect(treeOf(withAgent(high, { id: 'a', parentId: '', name: '', type: '', status: 'done' }))[0]!.note, 'kept when it ends').toBe('Opus 5.5 · high · done')
+})
 
 test('a full team still draws within the Svg size limit', () => {
   let team = NO_TEAM

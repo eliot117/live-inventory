@@ -4,7 +4,7 @@ import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan, PlanStep, PluginItem, PluginRow, Running, SkillRow, Team } from '../types'
 import type { GraphView } from '../types'
-import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withSession, withStatus } from './agents'
+import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
 import { GRAPH_H, MAX_GRAPH_BYTES, NO_GRAPH, graphSvg, readGraph } from './graph'
 import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
@@ -468,12 +468,22 @@ async function readAgents($: EngineInterface) {
     if (!Array.isArray(list)) return
     const listed = new Set(list.map(a => a.id))
     await setTeam($, cur =>
-      list
+      withModels(list
         .slice(-MAX_AGENTS)
-        .reduce((team, a) => withAgent(team, { id: a.id, parentId: a.parentId ?? '', name: a.description, type: a.type, status: agentStatus(a.status) }), closeMissing(cur, listed)),
+        .reduce((team, a) => withAgent(team, { id: a.id, parentId: a.parentId ?? '', name: a.description, type: a.type, status: agentStatus(a.status) }), closeMissing(cur, listed)), list),
     )
   } catch (err) {
     await logError($, 'agents', err)
+  }
+}
+
+/** Notes the model and effort one agent runs at: only its own, so a slower read cannot undo another agent's newer one. */
+async function readModel($: EngineInterface, id: string) {
+  try {
+    const list = await $.agent.list()
+    if (Array.isArray(list)) await setTeam($, cur => withModels(cur, list.filter(a => a.id === id)))
+  } catch (err) {
+    await logError($, 'model', err)
   }
 }
 
@@ -1042,6 +1052,7 @@ export const register: Register = on => {
         const id = e.agentId
         const ended = e.reason === 'answer' ? 'done' : 'failed'
         await setTeam($, cur => withStatus(cur, id, ended))
+        await readModel($, id)
       }
     }
     return next(e)
@@ -1077,12 +1088,15 @@ export const register: Register = on => {
     } catch (err) {
       await logError($, 'running', err)
     }
+    // A helper's call means its request was answered, so its model and effort are known. Read beside the tool, not before it.
+    const modelRead = started.agentId ? readModel($, started.agentId) : undefined
     let ran: Awaited<ReturnType<typeof next>>
     try {
       ran = await next(e)
     } finally {
       await setLive($, cur => ({ ...cur, running: cur.running.filter(r => r.id !== started.tool_use_id) }))
     }
+    await modelRead
     try {
       if ((ran as { deny?: unknown }).deny === undefined) {
         const call = e as unknown as Record<string, unknown> & { tool: string; tool_use_id: string }
@@ -1361,14 +1375,11 @@ export const register: Register = on => {
     const windowed = files.slice(top, top + FILE_WINDOW)
     const atTop = top === 0
     const atEnd = top + FILE_WINDOW >= files.length
-    const readCount = files.filter(f => !f.auto).length
-    const readLine = row('fread', <Text dimColor>Files read</Text>, <Text dimColor>{String(readCount)}</Text>)
     const fileBody = !files.length
       ? empty('nof', 'No files yet')
       : files.length <= FILE_WINDOW
-        ? [readLine, ...files.map(fileRow)]
+        ? files.map(fileRow)
         : [
-            readLine,
             <Box key="fwin" flexDirection="column" width={inner} height={FILE_WINDOW} overflow="hidden" flexShrink={0}>
               {windowed.map(fileRow)}
             </Box>,

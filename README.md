@@ -50,7 +50,7 @@ The boxes, top to bottom:
 - **Live card**: Claude's current activity, acted out by Clawd, a pixel pet.
 - **To-do**: the chat's plan, from Claude Code's own to-do and task tools (or Helper Desk's plan, if you use it).
 - **Context files**: files Claude read. Auto-loaded files such as CLAUDE.md are marked.
-- **Agents**: the subagents and nested sessions this chat started, as a tree of who started whom.
+- **Agents**: the subagents and nested sessions this chat started, as a tree of who started whom. Each agent shows the model and effort it runs at, once its first request is answered.
 - **Connectors**: MCP servers used, with their logos.
 - **Plugins**: plugins used, and what each one was used for.
 - **Skills** and **Commands**: the skills and slash commands that ran.

@@ -2,6 +2,12 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.13.0] - 2026-12-14
+### Changed
+- Agents box: each agent shows the model and effort of its last request (`Opus 5.5 · high · working`) instead of its type. They are what was really sent, after any other mod changed them; an agent shows only its status until its first request is answered.
+### Removed
+- Context files: the "Files read" line and its number. The box title still counts every file, auto-loaded ones included.
+
 ## [0.12.1] - 2026-12-13
 ### Fixed
 - Declared the `graphBox` state in the types contract, so `claude plugin validate` passes again.
