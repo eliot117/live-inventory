@@ -2,6 +2,13 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.14.0] - 2026-12-14
+### Changed
+- Every box counts the same way: `1x`, `2x` (was `1 use`, `×1`, `1 call`).
+### Removed
+- The clock time beside plugin items, commands and connector calls.
+- README images and the social preview match.
+
 ## [0.13.1] - 2026-12-14
 ### Changed
 - Plugin author is `eliot117`. The Ben AI credit stays in the README.

@@ -128,8 +128,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(String(logos.find(l => String(l.props.alt).startsWith('Gmail'))?.props.alt), 'Gmail badge').toContain('2 calls')
       expect(String(logos.find(l => String(l.props.alt).startsWith('Fireflies'))?.props.source), 'a real logo').toContain('<svg')
     } else {
-      expect(await ui.find({ type: 'Text', text: /^2 calls$/ }), 'Gmail has two calls').toBeDefined()
-      expect(await ui.find({ type: 'Text', text: /^1 call$/ }), 'Fireflies has one call').toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /^2x$/ }), 'Gmail has two calls').toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /^1x$/ }), 'Fireflies has one call').toBeDefined()
     }
   })
 
@@ -541,7 +541,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ text: /apify: call actor/ }), 'the plugin tool').toBeDefined()
     expect(await ui.find({ text: /web-scraper/ }), 'its argument').toBeDefined()
     expect(await ui.find({ text: /command \/usage/ }), 'the plugin command').toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /^3 uses$/ }), 'automode used three times').toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^3x$/ }), 'automode used three times').toBeDefined()
   })
 
   test(`the commands box counts each slash command and says where it came from (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -560,7 +560,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     expect(await ui.find({ text: /^\/compact/ }), '/compact listed').toBeDefined()
     expect(await ui.find({ text: /built in/ }), 'source shown').toBeDefined()
-    expect(await ui.find({ text: /^×2/ }), 'run twice').toBeDefined()
+    expect(await ui.find({ text: /^2x$/ }), 'run twice').toBeDefined()
+    expect(await ui.find({ text: /\d\d:\d\d|×/ }), 'no time, one count format').toBeUndefined()
     expect(await ui.find({ text: /^\/handoff-mod/ }), '/handoff-mod listed').toBeDefined()
     expect(await ui.find({ text: /^\/inventory/ }), "the pane's own command is not counted").toBeUndefined()
   })

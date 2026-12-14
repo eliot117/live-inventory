@@ -268,12 +268,6 @@ function baseHits(tool: string, input: Record<string, unknown>): Hit[] {
 
 const tilde = (p: string) => (home && p.startsWith(home) ? `~${p.slice(home.length)}` : p)
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-const pad = (n: number) => String(n).padStart(2, '0')
-const clockTime = (ms: number) => {
-  if (!ms) return ''
-  const d = new Date(ms)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 async function logError($: EngineInterface, where: string, err: unknown) {
   try {
@@ -1407,7 +1401,7 @@ export const register: Register = on => {
                 {call.tool}
                 {call.summary ? <Text dimColor>{`  ${call.summary}`}</Text> : null}
               </Text>,
-              <Text dimColor>{`${call.cli ? 'CLI ' : ''}${clockTime(call.at)}`.trim() || ' '}</Text>,
+              <Text dimColor>{call.cli ? 'CLI' : ' '}</Text>,
             )
           })}
         </Box>
@@ -1445,7 +1439,7 @@ export const register: Register = on => {
               {`${open === c.key ? '▾' : '▸'} ${c.name}`}
               {c.cli && !c.mcp ? <Text dimColor> via CLI</Text> : c.cli ? <Text dimColor> MCP + CLI</Text> : null}
             </Button>,
-            <Text color={ACCENT}>{plural(c.count, 'call')}</Text>,
+            <Text color={ACCENT}>{`${c.count}x`}</Text>,
           )}
           {open === c.key ? callList(c) : null}
         </Box>
@@ -1468,7 +1462,7 @@ export const register: Register = on => {
                   {icon(`p:${p.name}`, () => monogram(p.name, SECTION_COLOR.plugins, inUse), p.name, '❖', SECTION_COLOR.plugins, 28)}
                   <Text bold wrap="truncate-end">{p.name}</Text>
                 </Box>
-                <Text color={inUse ? ACCENT : undefined} dimColor={!inUse}>{inUse ? '● in use' : plural(total, 'use')}</Text>
+                <Text color={inUse ? ACCENT : undefined} dimColor={!inUse}>{inUse ? '● in use' : `${total}x`}</Text>
               </Box>
               {items.map(item => {
                 const now = itemRunning(p.name, item)
@@ -1484,7 +1478,7 @@ export const register: Register = on => {
                           {item.detail ? <Text dimColor>{`  ${item.detail}`}</Text> : null}
                         </Text>,
                       ],
-                      <Text color={now ? ACCENT : undefined} dimColor={!now}>{now ? 'now' : `×${item.count} ${clockTime(item.at)}`.trim()}</Text>,
+                      <Text color={now ? ACCENT : undefined} dimColor={!now}>{now ? 'now' : `${item.count}x`}</Text>,
                       inner - 2,
                     )}
                   </Box>
@@ -1510,7 +1504,7 @@ export const register: Register = on => {
             <Text>
               {s.always ? <Text color={INFO}>always loaded</Text> : null}
               {s.always && s.count ? <Text dimColor>{'  '}</Text> : null}
-              {s.count ? <Text dimColor>{plural(s.count, 'use')}</Text> : null}
+              {s.count ? <Text dimColor>{`${s.count}x`}</Text> : null}
             </Text>,
           ),
         )
@@ -1530,7 +1524,7 @@ export const register: Register = on => {
                 {SOURCE[c.source] ? <Text dimColor>{`  ${SOURCE[c.source]}`}</Text> : null}
               </Text>,
             ],
-            <Text dimColor>{`×${c.count} ${clockTime(c.at)}`.trim()}</Text>,
+            <Text dimColor>{`${c.count}x`}</Text>,
           ),
         )
       : empty('nom', 'No commands run yet')
