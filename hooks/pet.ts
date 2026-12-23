@@ -139,9 +139,10 @@ const ft = (n: number) => String(Math.round(n * 10000) / 10000)
 
 /**
  * The pet in one pose, as SVG content (no <svg> wrapper) placed with its feet on `ground` and centred
- * on `cx`, `scale` screen units per pixel. A looping pose repeats forever; a once pose holds its last frame.
+ * on `cx`, `scale` screen units per pixel across and `tall` down. A looping pose repeats forever; a once
+ * pose holds its last frame.
  */
-export function petPose2Svg(pose: Pose, cx: number, ground: number, scale: number, sheet: PetSheet = CLAWD): string {
+export function petPose2Svg(pose: Pose, cx: number, ground: number, scale: number, sheet: PetSheet = CLAWD, tall: number = scale): string {
   const { steps, loop } = timeline(sheet, pose)
   const total = steps.reduce((t, s) => t + s.ms, 0)
   // Each distinct frame at each spot is drawn once; it shows during every step that uses it.
@@ -160,7 +161,7 @@ export function petPose2Svg(pose: Pose, cx: number, ground: number, scale: numbe
   // widened by WALK_PX and centred, which keeps the pace swinging evenly around cx.
   const walks = steps.some(s => s.x !== 0)
   const left = cx - ((sheet.w + (walks ? WALK_PX : 0)) * scale) / 2
-  const top = ground - sheet.h * scale
+  const top = ground - sheet.h * tall
   const repeat = loop ? 'indefinite' : '1'
   const body = [...groups.values()]
     .map(g => {
@@ -182,7 +183,7 @@ export function petPose2Svg(pose: Pose, cx: number, ground: number, scale: numbe
         ? ''
         : `<animate attributeName="visibility" calcMode="discrete" values="${values.join(';')}" keyTimes="${times.map(ft).join(';')}" dur="${ft(total / 1000)}s" repeatCount="${repeat}"${loop ? '' : ' fill="freeze"'}/>`
       const px = sheet.animations[g.anim]!.frames[g.frame]!.px
-      return `<g visibility="${g.spans[0]![0] === 0 ? 'visible' : 'hidden'}" transform="translate(${ft(left + g.x * scale)} ${ft(top)}) scale(${scale})">${anim}${framePaths(px, sheet.palette)}</g>`
+      return `<g visibility="${g.spans[0]![0] === 0 ? 'visible' : 'hidden'}" transform="translate(${ft(left + g.x * scale)} ${ft(top)}) scale(${scale}${tall === scale ? '' : ` ${tall}`})">${anim}${framePaths(px, sheet.palette)}</g>`
     })
     .join('')
   return `<g shape-rendering="crispEdges">${body}</g>`

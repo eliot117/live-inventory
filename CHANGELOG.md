@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.18.1] - 2026-12-24
+### Changed
+- The pixel pet on the live card is taller, at the same width.
+
 ## [0.18.0] - 2026-12-24
 ### Changed
 - The counters on the live card stand in two columns.

@@ -270,8 +270,8 @@ export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose })
     .join('')
   const part = (id: CardPart, body: string) => SVG(CARD_W, CARD_PARTS[id].h, body, `0 ${CARD_PARTS[id].y} ${CARD_W} ${CARD_PARTS[id].h}`)
   return {
-    // glowup's pixel pet in place of the Claude mark: 5 units a pixel, feet a little below the middle.
-    spark: part('spark', petPose2Svg(pose, mid, 84, 5)),
+    // glowup's pixel pet in place of the Claude mark: 5 units a pixel across and a little more down, feet a little below the middle.
+    spark: part('spark', petPose2Svg(pose, mid, 84, 5, undefined, 5.6)),
     grid: part('grid', grid),
   }
 }
