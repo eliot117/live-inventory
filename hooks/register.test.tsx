@@ -681,6 +681,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+for (const [columns, direction] of [[80, 'row'], [36, 'column']] as const) {
+  test(`the boxes stand in two columns when the pane has room (${columns})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+    await clock.settle()
+    const props = { title: 'Live Inventory', isFocused: false, bodyColumns: columns, placement: 'dock' } as never
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'desktop', component: 'Pane', requestId: 'live-inventory', props })
+    const grid = (await ui.findAll({ type: 'Box' })).find(b => b.key === 'grid')
+    expect(grid?.props.flexDirection).toBe(direction)
+    expect((await ui.findAll({ type: 'Svg' })).map(s => s.props.alt), 'no activity bar').not.toContain('activity')
+  })
+}
+
 test('Windows paths: a SKILL.md is a skill and temp files are not context', { timeoutMs: 30000 }, async ($, on) => {
   const clock = setup(on, {}, [], [])
   await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)

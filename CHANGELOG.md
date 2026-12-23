@@ -2,6 +2,14 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.17.0] - 2026-12-24
+### Changed
+- Under the live card and to-do list, the boxes stand in two columns when the pane is at least 56 columns wide.
+- The pixel pet is a little bigger.
+
+### Removed
+- The orange activity bar on the live card.
+
 ## [0.16.0] - 2026-12-14
 ### Changed
 - The Hooks box lists each hook by name, with its event in grey. Names come from your settings, since the transcript hides most commands: a mod's hook shows as `mod hook`, a plugin's as `plugin hook`.

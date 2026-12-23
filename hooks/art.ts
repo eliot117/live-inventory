@@ -123,16 +123,6 @@ const lap = (x: number, y: number, w: number, h: number, rx: number, color: stri
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="30 70">` +
   `<animate attributeName="stroke-dashoffset" from="100" to="0" dur="${BEAT}" repeatCount="indefinite"/></rect>`
 
-/** Light crossing a track from end to end, entering on the left and leaving on the right. */
-const sweep = (x: number, y: number, w: number, h: number, color: string, opacity: number) => {
-  const lit = Math.max(24, Math.round(w * 0.3))
-  return (
-    `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
-    `<rect x="${-lit}" width="${lit}" height="${h}" rx="${h / 2}" fill="${color}" opacity="${opacity}">` +
-    `<animate attributeName="x" from="${-lit}" to="${w}" dur="${BEAT}" repeatCount="indefinite"/></rect></svg>`
-  )
-}
-
 /** The coloured tile on a box header. A ring turns round it while that box is in use. */
 export function sectionIcon(id: SectionId, live: boolean): string {
   const color = SECTION_COLOR[id]
@@ -246,26 +236,23 @@ function mark(cx: number, cy: number, size: number, working: boolean): string {
 export const claudeMark = (size: number) => SVG(size, size, mark(size / 2, size / 2, size, false))
 
 export const CARD_W = 150
-export const CARD_H = 240
+export const CARD_H = 218
 
-export type CardPart = 'spark' | 'bar' | 'grid'
+export type CardPart = 'spark' | 'grid'
 /** Where each part of the card starts and how tall it is; together they make CARD_H. */
 export const CARD_PARTS: Record<CardPart, { y: number; h: number }> = {
   spark: { y: 0, h: 106 },
-  bar: { y: 106, h: 22 },
   grid: { y: 128, h: 112 },
 }
 
 /**
- * The narrow card beside the to-do list: the Claude mark, an activity bar and one counter for each box.
+ * The narrow card beside the to-do list: the pixel pet and one counter for each box.
  * No background of its own, so it sits inside the pane's box in a light or a dark theme.
  * Each part is its own image: only a part whose content changed is drawn again.
  */
 export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose }): Record<CardPart, string> {
   const { working, chips, pose = working ? 'working' : 'idle' } = args
   const mid = CARD_W / 2
-  const track =
-    `<rect x="5" y="111" width="140" height="11" rx="5.5" fill="${CLOUD}" opacity="0.3"/>` + (working ? sweep(5, 111, 140, 11, CLAY, 1) : '')
   // Nine counters go three across; fewer stay two across.
   const cols = chips.length > 8 ? 3 : 2
   const [w, step, top] = cols === 3 ? [46, 49, 143] : [70, 74, 130]
@@ -284,9 +271,8 @@ export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose })
     .join('')
   const part = (id: CardPart, body: string) => SVG(CARD_W, CARD_PARTS[id].h, body, `0 ${CARD_PARTS[id].y} ${CARD_W} ${CARD_PARTS[id].h}`)
   return {
-    // glowup's pixel pet in place of the Claude mark: 4.5 units a pixel, feet a little below the middle.
-    spark: part('spark', petPose2Svg(pose, mid, 80, 4.5)),
-    bar: part('bar', track),
+    // glowup's pixel pet in place of the Claude mark: 5 units a pixel, feet a little below the middle.
+    spark: part('spark', petPose2Svg(pose, mid, 84, 5)),
     grid: part('grid', grid),
   }
 }

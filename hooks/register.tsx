@@ -1210,7 +1210,10 @@ export const register: Register = on => {
     const { Box, Text, Button } = els
     const width = Math.max(20, e.props.bodyColumns)
     // Inside a box's border and padding, less one column of breathing room on the left of its contents.
-    const inner = width - 5
+    // Under the top row the boxes stand in two columns; a pane too narrow for that keeps one.
+    const two = width >= 56
+    const boxCols = two ? Math.floor((width - 1) / 2) : width
+    const inner = boxCols - 5
     // The top row: the card of what Claude is doing, then a wider to-do box.
     // A pane too narrow for two boxes stacks them.
     const beside = width >= 34
@@ -1306,7 +1309,7 @@ export const register: Register = on => {
       )
     }
     const empty = (key: string, text: string) => <Text key={key} dimColor>{text}</Text>
-    const section = (key: SectionId, title: string, right: string, body: unknown, cols = width) => {
+    const section = (key: SectionId, title: string, right: string, body: unknown, cols = boxCols) => {
       const isOpen = NO_FOLD.has(key) || !folded.includes(key)
       return (
         <Box key={key} flexDirection="column" borderStyle="round" borderColor={SECTION_COLOR[key]} paddingX={1} width={cols} flexShrink={0}>
@@ -1667,13 +1670,13 @@ export const register: Register = on => {
     const card = (
       <Box key="now" flexDirection="column" alignItems="center" justifyContent="center" borderStyle="round" borderColor={ACCENT} paddingX={1} width={cardCols} flexShrink={0}>
         {Svg ? (
-          (['spark', 'bar', 'grid'] as const).map(part => (
+          (['spark', 'grid'] as const).map(part => (
             <Svg
               key={part}
               // The pet runs in a frame, where the desktop plays animation, and its markup stays the same
               // for as long as its pose does, so a redraw does not restart it.
               {...(part === 'spark' ? { source: drawn.spark, isInteractive: true } : spin(`card:${part}`, drawn[part], clockNow))}
-              alt={{ spark: `Pixel pet: ${pose}`, bar: 'activity', grid: 'counts for each box' }[part]}
+              alt={{ spark: `Pixel pet: ${pose}`, grid: 'counts for each box' }[part]}
               width={cardPx}
               height={Math.round((cardPx * CARD_PARTS[part].h) / CARD_W)}
             />
@@ -1711,14 +1714,20 @@ export const register: Register = on => {
           {card}
           {section('todo', 'To-do', plan.steps.length ? `${doneCount} of ${plan.steps.length}` : '', todoBody, todoCols)}
         </Box>
-        {section('files', 'Context files', String(files.length), fileBody)}
-        {section('agents', 'Agents', String(team.agents.length + team.sessions.length), agentBody)}
-        {section('connectors', 'Connectors', String(conns.length), connectorBody)}
-        {section('plugins', 'Plugins', String(plugins.length), pluginBody)}
-        {section('skills', 'Skills', String(skills.length), skillBody)}
-        {section('commands', 'Commands', String(commands.length), commandBody)}
-        {section('hooks', 'Hooks', String(hooks.length), hookBody)}
-        {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody)}
+        <Box key="grid" flexDirection={two ? 'row' : 'column'} alignItems="flex-start" gap={1} width={width} flexShrink={0}>
+          <Box key="left" flexDirection="column" rowGap={1} width={boxCols} flexShrink={0}>
+            {section('files', 'Context files', String(files.length), fileBody)}
+            {section('agents', 'Agents', String(team.agents.length + team.sessions.length), agentBody)}
+            {section('connectors', 'Connectors', String(conns.length), connectorBody)}
+            {section('plugins', 'Plugins', String(plugins.length), pluginBody)}
+          </Box>
+          <Box key="right" flexDirection="column" rowGap={1} width={boxCols} flexShrink={0}>
+            {section('skills', 'Skills', String(skills.length), skillBody)}
+            {section('commands', 'Commands', String(commands.length), commandBody)}
+            {section('hooks', 'Hooks', String(hooks.length), hookBody)}
+            {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody)}
+          </Box>
+        </Box>
       </Box>
     )
   })
