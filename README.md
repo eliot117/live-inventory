@@ -33,7 +33,7 @@ An example of the Graphify box, from a project that has a `graphify-out/graph.js
 
 ### The live card
 
-The card shows what Claude is doing. The bar sweeps while tools run, and each counter lights up when its box is in use.
+The card shows what Claude is doing. Each counter lights up when its box is in use.
 
 | Asleep | Working | Juggling agents | Done |
 |---|---|---|---|
@@ -63,7 +63,7 @@ The pane opens on its own in every chat. Type `/inventory` to open it yourself. 
 
 ## Clawd, the pixel pet
 
-The live card's pet changes animation with what is happening in the chat. Each row shows the whole card, so you can see the bar and counters with it.
+The live card's pet changes animation with what is happening in the chat. Each row shows the whole card, so you can see the counters with it.
 
 | Showing | Animation | When it plays |
 |---|---|---|
