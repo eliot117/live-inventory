@@ -2,6 +2,11 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.18.0] - 2026-12-24
+### Changed
+- The counters on the live card stand in two columns.
+- The boxes under the card and to-do list are back to one column; 0.17.0 put them in two by mistake.
+
 ## [0.17.0] - 2026-12-24
 ### Changed
 - Under the live card and to-do list, the boxes stand in two columns when the pane is at least 56 columns wide.

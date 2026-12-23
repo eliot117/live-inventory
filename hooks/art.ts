@@ -236,13 +236,13 @@ function mark(cx: number, cy: number, size: number, working: boolean): string {
 export const claudeMark = (size: number) => SVG(size, size, mark(size / 2, size / 2, size, false))
 
 export const CARD_W = 150
-export const CARD_H = 218
+export const CARD_H = 246
 
 export type CardPart = 'spark' | 'grid'
 /** Where each part of the card starts and how tall it is; together they make CARD_H. */
 export const CARD_PARTS: Record<CardPart, { y: number; h: number }> = {
   spark: { y: 0, h: 106 },
-  grid: { y: 128, h: 112 },
+  grid: { y: 128, h: 140 },
 }
 
 /**
@@ -253,9 +253,8 @@ export const CARD_PARTS: Record<CardPart, { y: number; h: number }> = {
 export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose }): Record<CardPart, string> {
   const { working, chips, pose = working ? 'working' : 'idle' } = args
   const mid = CARD_W / 2
-  // Nine counters go three across; fewer stay two across.
-  const cols = chips.length > 8 ? 3 : 2
-  const [w, step, top] = cols === 3 ? [46, 49, 143] : [70, 74, 130]
+  // The counters stand in two columns.
+  const [cols, w, step, top] = [2, 70, 74, 130]
   const grid = chips
     .map((c, i) => {
       const x = 3 + (i % cols) * step
@@ -264,8 +263,8 @@ export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose })
       return (
         `<rect x="${x}" y="${y}" width="${w}" height="23" rx="8" fill="${color}" fill-opacity="${c.live ? 0.4 : 0.2}" stroke="${color}" stroke-opacity="0.45"/>` +
         (c.live ? lap(x, y, w, 23, 8, color) : '') +
-        iconAt(c.id, x + (cols === 3 ? 4 : 8), y + 5, 13, color, 2.4) +
-        `<text x="${x + w - (cols === 3 ? 4 : 8)}" y="${y + 16}" text-anchor="end" ${FONT} font-size="${cols === 3 && c.value.length > 3 ? (c.value.length > 4 ? 9 : 10) : 12}" font-weight="700" fill="${color}">${esc(c.value)}</text>`
+        iconAt(c.id, x + 8, y + 5, 13, color, 2.4) +
+        `<text x="${x + w - 8}" y="${y + 16}" text-anchor="end" ${FONT} font-size="12" font-weight="700" fill="${color}">${esc(c.value)}</text>`
       )
     })
     .join('')
