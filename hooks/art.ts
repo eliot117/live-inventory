@@ -223,7 +223,8 @@ export function connectorTile(logo: string | undefined, name: string, count: num
   )
 }
 
-export type Chip = { id: SectionId; value: string; live: boolean }
+/** `links` is set on the Graphify counter only: it spans both columns and shows `value` nodes and `links` links. */
+export type Chip = { id: SectionId; value: string; live: boolean; links?: string }
 
 /** The Claude mark: still when idle, turning in full circles while Claude works. */
 function mark(cx: number, cy: number, size: number, working: boolean): string {
@@ -237,6 +238,11 @@ export const claudeMark = (size: number) => SVG(size, size, mark(size / 2, size 
 
 export const CARD_W = 150
 export const CARD_H = 246
+const ROW_STEP = 27
+/** How tall the counters are: a row for each pair, and a row of its own for the wide Graphify counter. */
+export const gridH = (chips: Chip[]) => Math.ceil(chips.length / 2) * ROW_STEP + 5
+/** From 10,000 a count is shortened, so both fit in the wide counter. */
+const short = (n: string) => (Number(n) >= 10000 ? `${Math.round(Number(n) / 1000)}k` : n)
 
 export type CardPart = 'spark' | 'grid'
 /** Where each part of the card starts and how tall it is; together they make CARD_H. */
@@ -254,25 +260,29 @@ export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose })
   const { working, chips, pose = working ? 'working' : 'idle' } = args
   const mid = CARD_W / 2
   // The counters stand in two columns.
-  const [cols, w, step, top] = [2, 70, 74, 130]
+  const [cols, narrow, step, top] = [2, 70, 74, 130]
   const grid = chips
     .map((c, i) => {
       const x = 3 + (i % cols) * step
-      const y = top + Math.floor(i / cols) * 27
+      const y = top + Math.floor(i / cols) * ROW_STEP
+      // Eight counters stand before it, so the wide one always starts a row.
+      const w = c.links === undefined ? narrow : step + narrow
+      const unit = (word: string) => `<tspan font-size="9.5" font-weight="500"> ${word}</tspan>`
+      const text = c.links === undefined ? esc(c.value) : `${esc(short(c.value))}${unit('nodes ·')} ${esc(short(c.links))}${unit('links')}`
       const color = SECTION_COLOR[c.id]
       return (
         `<rect x="${x}" y="${y}" width="${w}" height="23" rx="8" fill="${color}" fill-opacity="${c.live ? 0.4 : 0.2}" stroke="${color}" stroke-opacity="0.45"/>` +
         (c.live ? lap(x, y, w, 23, 8, color) : '') +
         iconAt(c.id, x + 8, y + 5, 13, color, 2.4) +
-        `<text x="${x + w - 8}" y="${y + 16}" text-anchor="end" ${FONT} font-size="12" font-weight="700" fill="${color}">${esc(c.value)}</text>`
+        `<text x="${x + w - 8}" y="${y + 16}" text-anchor="end" ${FONT} font-size="${c.links === undefined ? 12 : 11}" font-weight="700" fill="${color}">${text}</text>`
       )
     })
     .join('')
-  const part = (id: CardPart, body: string) => SVG(CARD_W, CARD_PARTS[id].h, body, `0 ${CARD_PARTS[id].y} ${CARD_W} ${CARD_PARTS[id].h}`)
+  const part = (id: CardPart, body: string, h = CARD_PARTS[id].h) => SVG(CARD_W, h, body, `0 ${CARD_PARTS[id].y} ${CARD_W} ${h}`)
   return {
     // glowup's pixel pet in place of the Claude mark: 5 units a pixel across and a little more down, feet a little below the middle.
     spark: part('spark', petPose2Svg(pose, mid, 84, 5, undefined, 5.6)),
-    grid: part('grid', grid),
+    grid: part('grid', grid, gridH(chips)),
   }
 }
 

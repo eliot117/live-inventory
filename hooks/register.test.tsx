@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
-import { progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset } from './art'
+import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset } from './art'
 const MEMORY = [
   { path: '/Users/test/vault/CLAUDE.md', type: 'Project', tokens: 500 },
   { path: '/Users/test/dev/browser-harness/SKILL.md', type: 'User', tokens: 300 },
@@ -531,6 +531,36 @@ test('the hooks box names each hook and counts each firing once', { timeoutMs: 3
   for (const name of [/^bash-guard  PreToolUse$/, /^vault-reminder  Stop$/]) expect(await ui.find({ type: 'Text', text: name }), String(name)).toBeDefined()
   expect((await ui.findAll({ type: 'Text', text: /^2x$/ })).length, 'two tool calls, two stops').toBe(2)
 })
+
+test('the pet is stretched down by one scale for the whole sprite', () => {
+  const scales = liveCard({ working: false, chips: [] }).spark.match(/ scale\([^)]*\)/g) ?? []
+  expect(scales.length, 'frames drawn').toBeGreaterThan(0)
+  expect([...new Set(scales)], 'same stretch on every row of every frame').toEqual([' scale(5 5.6)'])
+})
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  for (const shown of [true, false]) {
+    test(`the Graphify counter ${shown ? 'is one wide box' : 'goes with its box'} (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+      const files: Record<string, string> = shown ? {} : { [SW]: JSON.stringify({ 'live-inventory:graphify-box': false }) }
+      const clock = setup(on, files, [], [])
+      await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+      await clock.settle()
+      const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+      if (surface === 'terminal') {
+        const counter = await ui.find({ text: /⬡ 0 nodes · 0 links/ })
+        if (shown) expect(counter, 'nodes and links').toBeDefined()
+        else expect(counter, 'hidden').toBeUndefined()
+        return
+      }
+      const grid = (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === 'counts for each box')!
+      const source = String(grid.props.source)
+      expect((source.match(/height="23" rx="8" fill=/g) ?? []).length, 'counters').toBe(shown ? 9 : 8)
+      expect(source.includes('width="144"'), 'wide box').toBe(shown)
+      expect(source.includes(' nodes ·</tspan>'), 'nodes and links').toBe(shown)
+      expect(source, 'a row less when hidden').toContain(`viewBox="0 128 150 ${shown ? 140 : 113}"`)
+    })
+  }
+}
 
 test('the terminal card keeps all nine counters', { timeoutMs: 30000 }, async ($, on) => {
   const clock = setup(on, {}, [], [])

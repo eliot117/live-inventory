@@ -7,7 +7,7 @@ import type { GraphView } from '../types'
 import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
 import { GRAPH_H, MAX_GRAPH_BYTES, NO_GRAPH, graphSvg, readGraph } from './graph'
-import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
+import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
 import { NEEDS_YOU, isTestCommand, kindOf, petPose, poseExpires, type PetInput } from './pet'
 import { CONNECTOR_NAMES, connectorName as nameOf, splitTool } from './connectors'
@@ -1655,7 +1655,8 @@ export const register: Register = on => {
       { id: 'skills', value: String(skills.length), live: isLive('skills') },
       { id: 'commands', value: String(commands.length), live: isLive('commands') },
       { id: 'hooks', value: String(hooks.length), live: false },
-      { id: 'graph', value: graph.nodes ? String(graph.nodes) : String(asked), live: liveKey('graphify') },
+      // Gone with the Graphify box.
+      ...(showGraph ? [{ id: 'graph' as const, value: String(graph.nodes), links: String(graph.links), live: liveKey('graphify') }] : []),
     ]
     const textWidth = cardCols - 4
     const cardPx = Math.min(CARD_W + 40, textWidth * 8)
@@ -1675,16 +1676,16 @@ export const register: Register = on => {
               {...(part === 'spark' ? { source: drawn.spark, isInteractive: true } : spin(`card:${part}`, drawn[part], clockNow))}
               alt={{ spark: `Pixel pet: ${pose}`, grid: 'counts for each box' }[part]}
               width={cardPx}
-              height={Math.round((cardPx * CARD_PARTS[part].h) / CARD_W)}
+              height={Math.round((cardPx * (part === 'grid' ? gridH(chips) : CARD_PARTS[part].h)) / CARD_W)}
             />
           ))
         ) : (
           [
             <Text key="s" color={ACCENT}>{working ? '✳' : '○'}</Text>,
-            ...[0, 2, 4, 6, 8].map(i => (
+            ...Array.from({ length: Math.ceil(chips.length / 2) }, (_, row) => row * 2).map(i => (
               <Box key={`c${i}`} flexDirection="row" gap={1}>
                 {chips.slice(i, i + 2).map(c => (
-                  <Text key={c.id} color={SECTION_COLOR[c.id]}>{`${SECTION_GLYPH[c.id]} ${c.value}`}</Text>
+                  <Text key={c.id} color={SECTION_COLOR[c.id]}>{`${SECTION_GLYPH[c.id]} ${c.links === undefined ? c.value : `${c.value} nodes · ${c.links} links`}`}</Text>
                 ))}
               </Box>
             )),

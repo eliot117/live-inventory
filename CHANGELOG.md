@@ -2,6 +2,11 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.19.0] - 2026-12-24
+### Changed
+- The Graphify counter on the live card spans both columns and shows nodes and links.
+- Hiding the Graphify box with `/graphify-box` hides its counter too.
+
 ## [0.18.1] - 2026-12-24
 ### Changed
 - The pixel pet on the live card is taller, at the same width.
