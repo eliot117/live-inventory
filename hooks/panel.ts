@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { claudeDirNow, isWin, mkdirs, ps } from './platform'
+import { claudeDirNow, isWin, mkdirs, ps, removeFile } from './platform'
 
 // ---- graph.html in the app's side panel ----
 // The side panel gives a local file no web access, and graph.html loads its drawing library from
@@ -16,6 +16,7 @@ const LEFT = [/<script\b[^>]*\ssrc\s*=\s*["']?\s*(https?:)?\/\//i, /@import\s+(u
 
 type Part = { start: number; end: number; url: string; integrity: string; style: boolean }
 
+const CANNOT = 'it loads something from the web that cannot be built in'
 const attr = (tag: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag)?.slice(1).find(v => v !== undefined) ?? ''
 const isSheet = (tag: string) => /\bstylesheet\b/i.test(attr(tag, 'rel')) && WEB.test(attr(tag, 'href'))
 
@@ -27,6 +28,8 @@ export function webParts(head: string): Part[] {
       const tag = found[0]
       const url = attr(tag, style ? 'href' : 'src')
       if (style ? !isSheet(tag) : !WEB.test(url)) continue
+      // Built in, these would run at another time, or apply where they should not.
+      if (style ? !/^(all|screen)?$/i.test(attr(tag, 'media')) : /\s(defer|async)\b|type\s*=\s*["']?module/i.test(tag)) throw new Error(CANNOT)
       parts.push({ start: found.index, end: found.index + tag.length, url: url.startsWith('//') ? `https:${url}` : url, integrity: attr(tag, 'integrity'), style })
     }
   }
@@ -38,23 +41,26 @@ export function webParts(head: string): Part[] {
     at = part.end
   }
   rest += head.slice(at)
-  if (LEFT.some(pattern => pattern.test(rest)) || (rest.match(LINK) ?? []).some(isSheet)) throw new Error('it loads something from the web that cannot be built in')
+  if (LEFT.some(pattern => pattern.test(rest)) || (rest.match(LINK) ?? []).some(isSheet)) throw new Error(CANNOT)
   return parts
 }
 
-/** Whether the text is what the page's integrity attribute says, as a browser would check it. */
-async function isAsPromised(text: string, integrity: string): Promise<boolean> {
-  const wanted = integrity.split(/\s+/).flatMap(token => {
+/** The fingerprints in an integrity attribute that a browser would check. */
+const hashes = (integrity: string) =>
+  integrity.split(/\s+/).flatMap(token => {
     const found = /^sha(256|384|512)-([A-Za-z0-9+/=]+)/.exec(token)
     return found ? [{ algorithm: `SHA-${found[1]}`, hash: found[2]! }] : []
   })
-  if (!wanted.length) return true
+
+/** Whether the text is what the page's integrity attribute says; true where it says nothing. */
+async function isAsPromised(text: string, integrity: string): Promise<boolean> {
+  const wanted = hashes(integrity)
   const bytes = new TextEncoder().encode(text)
   for (const { algorithm, hash } of wanted) {
     const digest = new Uint8Array(await crypto.subtle.digest(algorithm, bytes))
     if (btoa(String.fromCharCode(...digest)) === hash) return true
   }
-  return false
+  return !wanted.length
 }
 
 /** The file holding the ready-to-insert element for one web script or style, fetched on first use. */
@@ -62,29 +68,34 @@ async function kept($: EngineInterface, part: Part): Promise<string> {
   const id = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${part.url} ${part.integrity}`)))
   const dir = `${await claudeDirNow($)}/live-inventory/web`
   const path = `${dir}/${[...id.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('')}.html`
-  if (await $.fs.exists(path)) return path
+  // Without a fingerprint nothing vouches for what was kept, so it is fetched again each time.
+  if (hashes(part.integrity).length && (await $.fs.exists(path))) return path
   const host = part.url.split('/')[2]
   const got = await $.http.fetch(part.url, { timeoutMs: 30_000 }).catch(err => {
     throw new Error(`could not reach ${host}, needed once for the graph's drawing library (${err instanceof Error ? err.message : err})`)
   })
   if (!got.ok) throw new Error(`${host} answered ${got.status} for the graph's drawing library`)
   if (!(await isAsPromised(got.text, part.integrity))) throw new Error(`what ${host} sent does not match the fingerprint in graph.html`)
+  // A sign-in or error page is not a library.
+  if (!got.text.trim() || got.text.trimStart().startsWith('<')) throw new Error(`${host} sent a web page, not the graph's drawing library`)
   const element = part.style ? 'style' : 'script'
-  // Its own closing tag inside the text must not end the element early.
+  // Text that would end the element early, or leave it open, cannot go inside it.
+  if (part.style ? LEFT[1]!.test(got.text) : /<!--(?:(?!-->)[\s\S])*<script/i.test(got.text)) throw new Error(CANNOT)
   const safe = got.text.replace(new RegExp(`</(?=${element})`, 'gi'), '<\\/')
   await mkdirs($, dir)
   // Written aside and moved into place, so a half-written file is never used.
-  await $.fs.write(`${path}.part`, `<${element}>\n${safe}\n</${element}>`)
-  await $.fs.rename(`${path}.part`, path)
+  const aside = `${path}.${crypto.randomUUID()}.part`
+  await $.fs.write(aside, `<${element}>\n${safe}\n</${element}>`)
+  await $.fs.rename(aside, path)
   return path
 }
 
 // The system joins the files: a large graph.html is past what the mod may write in one go.
-const JOIN_PS = `$src=[IO.File]::ReadAllBytes($env:MODS_SRC); $tmp=$env:MODS_OUT+'.part'; $out=[IO.File]::Create($tmp); $at=0
+const JOIN_PS = `$src=[IO.File]::ReadAllBytes($env:MODS_SRC); $tmp=$env:MODS_TMP; $out=[IO.File]::Create($tmp); $at=0
 try { foreach ($line in ($env:MODS_PARTS -split [char]10)) { $s,$e,$f = $line -split [char]9; $out.Write($src,$at,[int]$s-$at); $b=[IO.File]::ReadAllBytes($f); $out.Write($b,0,$b.Length); $at=[int]$e }
 $out.Write($src,$at,$src.Length-$at) } finally { $out.Close() }
 Move-Item -LiteralPath $tmp -Destination $env:MODS_OUT -Force`
-const JOIN_SH = `printf '%s\\n' "$MODS_PARTS" | { at=0; while IFS="$(printf '\\t')" read -r s e f; do tail -c +$((at+1)) "$MODS_SRC" | head -c $((s-at)); cat "$f" || exit 1; at=$e; done; tail -c +$((at+1)) "$MODS_SRC"; } > "$MODS_OUT.part" && mv -f "$MODS_OUT.part" "$MODS_OUT"`
+const JOIN_SH = `printf '%s\\n' "$MODS_PARTS" | { at=0; while IFS="$(printf '\\t')" read -r s e f; do tail -c +$((at+1)) "$MODS_SRC" | head -c $((s-at)); cat "$f" || exit 1; at=$e; done; tail -c +$((at+1)) "$MODS_SRC"; } > "$MODS_TMP" && mv -f "$MODS_TMP" "$MODS_OUT"`
 
 /** The page to show for this graph.html: the file itself when it needs nothing from the web, else a fresh graph-panel.html beside it. */
 export async function panelCopy($: EngineInterface, html: string): Promise<string> {
@@ -93,14 +104,19 @@ export async function panelCopy($: EngineInterface, html: string): Promise<strin
   let head = atob(base64)
   const end = head.search(/<\/head>/i)
   if (end >= 0) head = head.slice(0, end)
+  else if (head.length >= HEAD_BYTES) throw new Error(CANNOT)
   const parts = webParts(head)
   if (!parts.length) return html
   const lines: string[] = []
   for (const part of parts) lines.push(`${part.start}\t${part.end}\t${await kept($, part)}`)
   const out = html.replace(/[^/\\]*$/, 'graph-panel.html')
-  const env = { MODS_SRC: html, MODS_OUT: out, MODS_PARTS: lines.join('\n') }
+  const aside = `${out}.${crypto.randomUUID()}.part`
+  const env = { MODS_SRC: html, MODS_OUT: out, MODS_TMP: aside, MODS_PARTS: lines.join('\n') }
   const done = (await isWin($)) ? await ps($, JOIN_PS, env, { timeoutMs: 30_000 }) : await $.process.run(['sh', '-c', JOIN_SH], { env, timeoutMs: 30_000 })
-  if (done.exitCode !== 0) throw new Error(`could not write graph-panel.html (${done.stderr.trim().slice(0, 200) || `exit ${done.exitCode}`})`)
+  if (done.exitCode !== 0) {
+    await removeFile($, aside)
+    throw new Error(`could not write graph-panel.html (${done.stderr.trim().slice(0, 200) || `exit ${done.exitCode}`})`)
+  }
   return out
 }
 

@@ -130,6 +130,7 @@ let hidden = false
 // "live-inventory:graphify-box": false in switches.json hides the Graphify box. Shown by default.
 // Unknown until the first read, so that read always syncs the chat's saved state.
 let graphBox: boolean | undefined
+let opening = false
 let switchTimer: unknown
 const seen = new Set<string>()
 let skillNames = new Set<string>()
@@ -706,6 +707,9 @@ async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
 
 /** Shows the folder's graph.html in a new tab of the app's side panel, never in a browser; the box says why when it cannot. */
 async function openGraphHtml($: EngineInterface) {
+  // The first Open may be downloading; a second press meanwhile would race it.
+  if (opening) return
+  opening = true
   try {
     await update($, graphNoteAtom, () => '')
     const path = await graphHtmlPath($)
@@ -722,6 +726,8 @@ async function openGraphHtml($: EngineInterface) {
     await logError($, 'open graph', err)
     const why = err instanceof Error ? err.message : String(err)
     await update($, graphNoteAtom, () => `Open: ${why}`)
+  } finally {
+    opening = false
   }
 }
 

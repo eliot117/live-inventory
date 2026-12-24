@@ -12,7 +12,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and 
 - Where the side panel cannot show it, the box says why.
 
 ### Added
-- `graphify-out/graph-panel.html`, a copy of `graph.html` with its drawing library built in, so it draws with no web access. The library is downloaded once, checked against the fingerprint in `graph.html`, and kept in `~/.claude/live-inventory/web/`.
+- `graphify-out/graph-panel.html`, a copy of `graph.html` with its drawing library built in, so it draws with no web access. The library is downloaded once, checked against the fingerprint in `graph.html` where it gives one, and kept in `~/.claude/live-inventory/web/`.
 
 ## [0.28.1] - 2026-12-24
 ### Changed

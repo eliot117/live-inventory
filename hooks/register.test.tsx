@@ -1596,3 +1596,8 @@ test('the hover label sits above its dot, or below it at the top edge', () => {
   expect(dots.some(([cy, , y]) => cy! > y!), 'some sit above').toBe(true)
 })
 
+test('a tag that cannot be built in without changing what it does is refused', () => {
+  for (const tag of ['<script defer src="https://cdn.example/x.js"></script>', '<script type="module" src="https://cdn.example/x.js"></script>', '<link rel="stylesheet" media="print" href="https://cdn.example/a.css">'])
+    expect(() => webParts(tag), tag).toThrow(/cannot be built in/)
+})
+
