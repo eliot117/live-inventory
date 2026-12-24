@@ -2,6 +2,12 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.23.4] - 2026-12-24
+### Changed
+- Links in the graph preview are a little thicker and stronger, and the community titles keep further apart, on the outer side of their community where there is room.
+- Soft lights travel along the preview's links, from source to target.
+- Clusters are tighter and further apart, so a title sits clear of the groups it does not name.
+
 ## [0.23.3] - 2026-12-24
 ### Changed
 - The graph preview has a title for each coloured community, in its colour, placed off the nodes and across as few links as possible. These replace the node names.

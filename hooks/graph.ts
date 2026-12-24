@@ -10,11 +10,11 @@ export const READ_BYTES = 4 * 1024 * 1024
 const SHOWN = 150
 const SHOWN_LINKS = 900
 /** How tight each cluster is drawn about its middle: the room this frees is where the titles go. */
-const GATHER = 0.84
+const GATHER = 0.6
 /** Raise when the drawing changes, so a picture kept from an older version is worked out again. */
-export const LAYOUT = 3
-/** Few enough links to keep the light flowing along them. */
-const FLOWING = 40
+export const LAYOUT = 4
+/** From one light on a link to the next, in pixels. */
+const GLOW = 46
 // The colours of graphify's own graph.html, one per community.
 const COLORS = ['#4E79A7', '#F28E2B', '#E15759', '#76B7B2', '#59A14F', '#EDC948', '#B07AA1', '#FF9DA7', '#9C755F', '#BAB0AC']
 
@@ -122,7 +122,7 @@ function layout(groups: number[], edges: Array<[number, number]>): Array<[number
         const ax = cx[q]! - cx[p]!
         const ay = cy[q]! - cy[p]!
         const d = Math.sqrt(ax * ax + ay * ay) || 0.01
-        const need = radius[p]! + radius[q]! + 0.9
+        const need = radius[p]! + radius[q]! + 2.4
         if (d >= need) continue
         const push = (need - d) / d
         const share = radius[q]! / (radius[p]! + radius[q]!)
@@ -225,6 +225,12 @@ const PAD_Y = 24
 const STRETCH = 1.5
 /** The height of a title's line. */
 const TITLE = 12
+/** How much a title is held to the outer side of its community. */
+const OUTWARD = 70
+/** A title with another community this close straight above or below it would be read as that one's. */
+const SHADOW = 24
+/** The clear space a title tries to keep from the next one. */
+const APART = 36
 
 type Spot = { x: number; y: number; r: number }
 
@@ -298,12 +304,20 @@ function titlesFor(view: GraphView, spots: Spot[], w: number): Title[] {
   const placed: Title[] = []
   // The smallest first: they have the fewest places that still read as theirs.
   const clusters = [...members].sort((a, b) => b[1].length - a[1].length).slice(0, COLORS.length).reverse()
-  for (const [group, ids] of clusters) {
+  // Twice round: the second time each title is placed again knowing where all the others are.
+  for (const [group, ids] of [...clusters, ...clusters]) {
+    const old = placed.findIndex(o => o.group === group)
+    if (old >= 0) placed.splice(old, 1)
     const name = view.top[ids[0]!]!.community
     const text = name.length > 26 ? `${Array.from(name).slice(0, 25).join('')}…` : name
     const wide = text.length * 5.6 + 4
     const own = ids.map(i => spots[i]!)
-    const reach = 28
+    const mx = own.reduce((sum, p) => sum + p.x, 0) / own.length
+    const my = own.reduce((sum, p) => sum + p.y, 0) / own.length
+    const out = Math.hypot(mx - w / 2, my - GRAPH_H / 2) || 1
+    const ox = (mx - w / 2) / out
+    const oy = (my - GRAPH_H / 2) / out
+    const reach = 40
     const left = Math.max(1, Math.min(...own.map(p => p.x)) - wide - reach)
     const right = Math.min(w - wide - 1, Math.max(...own.map(p => p.x)) + reach)
     const top = Math.max(1, Math.min(...own.map(p => p.y)) - TITLE - reach)
@@ -317,6 +331,7 @@ function titlesFor(view: GraphView, spots: Spot[], w: number): Title[] {
         let near = Infinity
         let next = Infinity
         let covered = 0
+        let shadow = Infinity
         for (let i = 0; i < spots.length; i += 1) {
           const p = spots[i]!
           const ax = p.x < x ? x - p.x : p.x > x + wide ? p.x - x - wide : 0
@@ -324,10 +339,21 @@ function titlesFor(view: GraphView, spots: Spot[], w: number): Title[] {
           const far = Math.sqrt(ax * ax + ay * ay) - p.r
           if (far < 1) covered += 1
           if (view.top[i]!.group === group) near = Math.min(near, far)
-          else next = Math.min(next, far)
+          else {
+            next = Math.min(next, far)
+            if (ax - p.r < 6) shadow = Math.min(shadow, ay - p.r)
+          }
         }
         // A title nearer another community than its own would be read as that one's.
-        const cost = covered * 1000 + (next < near + 3 ? 60 : 0) + near * 3
+        let cost = covered * 1000 + (next < near + 10 ? 160 : 0) + near * 4.5 + (shadow < SHADOW ? 300 + (SHADOW - shadow) * 12 : 0)
+        // 0 on the side facing out of the drawing, up to twice this on the side facing in.
+        const tx = x + wide / 2 - mx
+        const ty = y + TITLE / 2 - my
+        cost += (1 - (tx * ox + ty * oy) / (Math.hypot(tx, ty) || 1)) * OUTWARD
+        for (const o of placed) {
+          const gap = Math.hypot(Math.max(o.x - x - wide, x - o.x - o.wide, 0), Math.max(Math.abs(o.y - y) - TITLE, 0))
+          if (gap < APART) cost += (APART - gap) * 4
+        }
         // Links are counted last, only for a place that could still win.
         if (best && cost >= best.cost) continue
         const total = cost + crossings(close, x, y, x + wide, y + TITLE) * 3
@@ -391,7 +417,6 @@ function drawGraph(view: GraphView, width: number): string {
     hue.set(group, used.has(own) ? (COLORS.find(c => !used.has(c)) ?? own) : own)
   }
   const color = (group: number) => hue.get(group)!
-  const flow = view.edges.length <= FLOWING
   // One path per colour keeps the picture small however many links there are. Links between communities stay faint.
   const paths = new Map<string, { stroke: string; own: boolean; d: string }>()
   for (const [a, b] of view.edges) {
@@ -404,14 +429,21 @@ function drawGraph(view: GraphView, width: number): string {
     path.d += `M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${q.x.toFixed(1)} ${q.y.toFixed(1)}`
     paths.set(`${own}${stroke}`, path)
   }
+  // The wide soft dash is left off a very large drawing: an Svg over 131,072 characters is refused.
+  const halo = [...paths.values()].reduce((sum, p) => sum + p.d.length, 0) < 20000
   const lines = [...paths.values()]
     .sort((a, b) => Number(a.own) - Number(b.own))
-    .map(({ stroke, own, d }) =>
-      flow
-        ? // A dotted link whose dots stream one way. A dot every 10px, moved ten dots a turn, so the loop has no seam.
-          `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="1 9"><animate attributeName="stroke-dashoffset" from="100" to="0" dur="2.4s" repeatCount="indefinite"/></path>`
-        : `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${own ? 0.9 : 0.6}" stroke-opacity="${own ? 0.45 : 0.14}"/>`,
-    )
+    .map(({ stroke, own, d }) => {
+      // Over each link, a soft light that travels from its source to its target: a wide faint dash under a fine one.
+      // Both move one whole gap a turn, so the loop has no seam.
+      const light = (wide: number, seen: number) =>
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="2 ${GLOW - 2}"><animate attributeName="stroke-dashoffset" from="${GLOW}" to="0" dur="${own ? 2.6 : 4.2}s" repeatCount="indefinite"/></path>`
+      return (
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${own ? 1.1 : 0.8}" stroke-opacity="${own ? 0.65 : 0.28}"/>` +
+        (halo ? light(own ? 5 : 4, own ? 0.2 : 0.14) : '') +
+        light(own ? 2 : 1.6, own ? 0.9 : 0.6)
+      )
+    })
     .join('')
   const font = 'font-family="-apple-system, Segoe UI, Arial, sans-serif"'
   const dots = view.top

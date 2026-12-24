@@ -622,7 +622,7 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect(svg, 'no line of small print under the drawing').not.toContain('most connected')
   expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · Zero club · \d+ links/)
   expect(svg).toContain('.n:hover text{opacity:1}')
-  expect(svg, 'still, when there are many links').not.toContain('<animate')
+  expect(svg, 'lights travel along the links').toContain('<animate attributeName="stroke-dashoffset"')
   expect(svg.length, 'inside the Svg limit').toBeLessThan(131072)
   // The solid dots only: the unseen rings to point at are drawn over them.
   const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="#/g)].map(m => [Number(m[1]), Number(m[2]), Number(m[3])] as const)
@@ -935,7 +935,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect((await ui.findAll({ type: 'Svg' })).some(s => /^Graph of register/.test(String(s.props.alt))), 'drawn').toBe(true)
       const drawn = (await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!
       expect(drawn.props.isInteractive, 'in a frame, so a redraw leaves the lights running').toBe(true)
-      expect(String(drawn.props.source), 'each light runs a whole link').toContain('from="100" to="0"')
+      expect(String(drawn.props.source), 'each light runs one whole gap, so there is no seam').toContain('from="46" to="0"')
     } else {
       expect(await ui.find({ text: /register \(2 links\)/ }), 'listed').toBeDefined()
     }
