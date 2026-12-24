@@ -151,7 +151,7 @@ declare module 'claude-code' {
       graphNote: string
       /** The folder this chat chose with `/graphify-box path`; empty for the chat's own folder. */
       graphDir: string
-      /** Pixels added to the graph's own height with Taller, or taken with Shorter. */
+      /** Pixels added to the graph's own height with +, or taken with −. */
       graphTall: number
       /** Which hooks ran in this chat, from its transcript. */
       hooks: Hooks

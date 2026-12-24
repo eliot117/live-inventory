@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.29.3] - 2026-12-24
+### Changed
+- Taller and Shorter on the Graphify box are now + and −. They size the whole graph: the box height, the spread, the width (as far as the pane allows) and the dots.
+
 ## [0.29.2] - 2026-12-24
 ### Changed
 - In the Graphify box, the build buttons and the word beside the node count are capitalised: Folder and Session.

@@ -259,7 +259,7 @@ export function readGraph(text: string, mtime: number, names: Record<string, str
 
 export const GRAPH_H = 260
 
-/** How tall the drawing is: more nodes, more room, plus what was added or taken with Taller and Shorter. */
+/** How tall the drawing is: more nodes, more room, plus what was added or taken with + and −. */
 export const graphHeight = (nodes: number, extra = 0) => Math.max(GRAPH_H, Math.max(GRAPH_H, Math.min(900, Math.round(Math.sqrt(nodes) * 24))) + extra)
 const PAD_X = 30
 const PAD_Y = 24
@@ -539,23 +539,24 @@ function clearOnly(view: GraphView, spots: Spot[], titles: Title[]): Title[] {
 }
 
 /** The whole graph fitted to the box, a title by each large community. Pointing at a node shows its name. */
-export function graphSvg(view: GraphView, width: number, height = graphHeight(view.top.length)): string {
+/** `zoom` sizes the dots: the spread already follows the width and height. */
+export function graphSvg(view: GraphView, width: number, height = graphHeight(view.top.length), zoom = 1): string {
   // The pane is drawn often and the graph seldom changes, so the last drawing is kept.
-  const key = JSON.stringify([width, height, view])
+  const key = JSON.stringify([width, height, zoom, view])
   if (last?.key !== key) {
     let edges = view.edges
-    let svg = drawGraph(view, width, height)
+    let svg = drawGraph(view, width, height, zoom)
     // Dots and links alone can be more than one picture holds: then a quarter of the links go, until it fits.
     while (phased(svg, 0).length > SVG_MOST - SVG_SPARE && edges.length) {
       edges = edges.filter((_, i) => i % 4 !== 3)
-      svg = drawGraph({ ...view, edges }, width, height)
+      svg = drawGraph({ ...view, edges }, width, height, zoom)
     }
     last = { key, svg }
   }
   return last.svg
 }
 
-function drawGraph(view: GraphView, width: number, height: number): string {
+function drawGraph(view: GraphView, width: number, height: number, zoom: number): string {
   const w = Math.max(220, Math.round(width))
   const h = Math.max(GRAPH_H, Math.round(height))
   const n = view.top.length
@@ -577,7 +578,7 @@ function drawGraph(view: GraphView, width: number, height: number): string {
   const hub = hubOf(view.top.map(o => o.group), view.edges)
   const spots: Spot[] = new Array(n)
   const [gather, drawIn] = groups.length < MIDDLE_FROM ? [GATHER, DRAW_IN] : [PACKED, DRAW_IN_PACKED]
-  const base = Math.min(4.5, Math.max(1.3, Math.sqrt((w * h) / (n || 1)) / 7))
+  const base = Math.min(4.5, Math.max(1.3, Math.sqrt((w * h) / (n || 1)) / 7)) * zoom
   view.top.forEach((o, i) => (spots[i] = { x: 0, y: 0, r: Math.min(base * 2.4, base + (Math.sqrt(o.degree) * base) / 6) }))
   for (const [axis, size, pad, fit, lo, hi] of [['x', w, PAD_X, fitX, x0, x1], ['y', h, PAD_Y, fitY, y0, y1]] as const) {
     const [first, final] = extent(groups.map(g => g[axis]))

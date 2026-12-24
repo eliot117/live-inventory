@@ -1195,13 +1195,22 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(String(drawn.props.source), 'each light runs one whole gap, so there is no seam').toContain('from="46" to="0"')
       const tall = async () => Number((await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!.props.height)
       const was = await tall()
+      const drawing = async () => (await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!.props
+      const wasWide = Number((await drawing()).width)
+      const dot = async () => Math.max(...[...String((await drawing()).source).matchAll(/<circle[^>]* r="([\d.]+)"/g)].map(m => Number(m[1])))
+      const wasDot = await dot()
+      expect(String((await ui.find({ key: 'graph-taller' }))!.props.label), 'a plus').toBe('+')
       expect(await ui.find({ key: 'graph-shorter' }), 'already the smallest').toBeUndefined()
       await ui.press({ key: 'graph-taller' })
       await clock.settle()
       expect(await tall(), 'taller').toBe(was + 160)
+      expect(Number((await drawing()).width), 'never narrower').toBeGreaterThanOrEqual(wasWide)
+      expect(await dot(), 'bigger dots').toBeGreaterThan(wasDot)
+      expect(String((await ui.find({ key: 'graph-shorter' }))!.props.label), 'a minus').toBe('−')
       await ui.press({ key: 'graph-shorter' })
       await clock.settle()
       expect(await tall(), 'and back').toBe(was)
+      expect(await dot(), 'dots back').toBe(wasDot)
     } else {
       expect(await ui.find({ text: /register \(2 links\)/ }), 'listed').toBeDefined()
     }

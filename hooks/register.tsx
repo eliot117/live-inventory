@@ -72,9 +72,9 @@ const buildAtom = atom({ plugin: 'live-inventory', key: 'graphRun' } as const, N
 // Which of the two graphs already exist: a button whose graph is built is not shown.
 const builtAtom = atom({ plugin: 'live-inventory', key: 'graphBuilt' } as const, { folder: false, session: false })
 const BUILD_KINDS = ['folder', 'session'] as const
-// Taller stops here.
+// + stops at this height.
 const TALL_MOST = 1600
-// How much taller or shorter than its own height the graph is drawn, for every chat.
+// How much taller or shorter than its own height the graph is drawn, for every chat. Its width and dots follow.
 const graphTallAtom = atom({ plugin: 'live-inventory', key: 'graphTall' } as const, 0)
 const TALL_STEP = 160
 // Sections the person closed, and the first context file row shown. Kept per chat in $.state.
@@ -834,7 +834,7 @@ async function readWhole($: EngineInterface, path: string, size: number) {
   return new TextDecoder().decode(bytes)
 }
 
-/** Taller and Shorter: kept for every chat. Never shorter than the smallest box. */
+/** + and −: kept for every chat. Never shorter than the smallest box. */
 async function resizeGraph($: EngineInterface, way: 1 | -1) {
   const own = graphHeight((await read($, graphAtom)).top.length)
   const tall = Math.min(TALL_MOST - own, Math.max(GRAPH_H - own, (await read($, graphTallAtom)) + way * TALL_STEP))
@@ -2081,7 +2081,6 @@ export const register: Register = on => {
       const team = await read($, teamAtom)
       const tree = treeOf(team)
       const boxPx = Math.min(560, inner * 7)
-      const graphPx = Math.min(840, inner * 7)
       // Each agent line ends in an Open button for Helper Desk, held at the right edge of the box.
       const treePx = Math.min(boxPx, Math.max(220, Math.floor(inner * COL_PX) - OPEN_PX))
       const openButton = (i: number) => (
@@ -2132,7 +2131,11 @@ export const register: Register = on => {
 
       const graph = await read($, graphAtom)
       const graphDir = await read($, graphDirAtom)
-      const graphTall = Math.min(TALL_MOST, graphHeight(graph.top.length, await read($, graphTallAtom)))
+      const ownTall = graphHeight(graph.top.length)
+      const graphTall = Math.min(TALL_MOST, Math.max(GRAPH_H, ownTall + (await read($, graphTallAtom))))
+      // + and − size the whole graph: its width and dots follow its height, as far as the pane is wide.
+      const zoom = graphTall / ownTall
+      const graphPx = Math.min(inner * 7, Math.max(220, Math.round(Math.min(840, inner * 7) * zoom)))
       const showGraph = await read($, graphBoxAtom)
       const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
       const sourceLine = await graphSource($, graph.mtime > 0)
@@ -2145,7 +2148,7 @@ export const register: Register = on => {
             // As wide as the box's inside, so the picture is centred between its borders. The app draws a
             // border a pixel wide, not a column, so the inside is two columns short of the box, not four.
             <Box key="graph" flexDirection="row" justifyContent="center" width={width - 2} marginLeft={-1} flexShrink={0}>
-              <Svg {...spin('graph', graphSvg(graph, graphPx, graphTall), clockNow, true)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={graphTall} />
+              <Svg {...spin('graph', graphSvg(graph, graphPx, graphTall, Math.min(2.5, Math.sqrt(zoom))), clockNow, true)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={graphTall} />
             </Box>,
             ]
           ) : (
@@ -2187,12 +2190,12 @@ export const register: Register = on => {
       if (build.error) graphBody.push(<Text key="failed" color={CLAY}>{build.error}</Text>)
       const note = await read($, graphNoteAtom)
       if (note) graphBody.push(<Text key="open-note" color={CLAY}>{note}</Text>)
-      // Taller and Shorter sit at the bottom right of the box, under everything else in it.
+      // + and − sit at the bottom right of the box, under everything else in it.
       if (Svg && graph.mtime && !graph.tooBig && graph.layout === LAYOUT)
         graphBody.push(
           <Box key="size" flexDirection="row" justifyContent="flex-end" gap={1} width={width - 5} flexShrink={0}>
-            {graphTall < TALL_MOST ? titleButton('graph-taller', 'Taller') : null}
-            {graphTall > GRAPH_H ? titleButton('graph-shorter', 'Shorter') : null}
+            {graphTall < TALL_MOST ? titleButton('graph-taller', '+') : null}
+            {graphTall > GRAPH_H ? titleButton('graph-shorter', '−') : null}
           </Box>,
         )
 
