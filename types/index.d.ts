@@ -185,7 +185,7 @@ export type Team = { agents: AgentRow[]; sessions: SessionRow[]; spawned: number
 export type GraphView = {
   nodes: number
   links: number
-  top: Array<{ label: string; group: number; degree: number }>
+  top: Array<{ label: string; group: number; community: string; degree: number; x: number; y: number }>
   edges: Array<[number, number]>
   mtime: number
   /** The file is there but too large to draw. */

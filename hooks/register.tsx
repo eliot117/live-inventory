@@ -6,7 +6,7 @@ import type { CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan,
 import type { GraphView } from '../types'
 import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
-import { GRAPH_H, MAX_GRAPH_BYTES, NO_GRAPH, graphSvg, readGraph } from './graph'
+import { GRAPH_H, MAX_GRAPH_BYTES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
 import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
 import { NEEDS_YOU, isTestCommand, kindOf, petPose, poseExpires, type PetInput } from './pet'
@@ -55,7 +55,7 @@ const inv = atom({ plugin: 'live-inventory', key: 'inv' } as const, EMPTY)
 const NO_STEPS: Plan = { title: '', steps: [], updatedAt: 0 }
 const planAtom = atom({ plugin: 'live-inventory', key: 'plan' } as const, NO_STEPS)
 const teamAtom = atom({ plugin: 'live-inventory', key: 'team' } as const, NO_TEAM)
-const graphAtom = atom({ plugin: 'live-inventory', key: 'graph' } as const, NO_GRAPH)
+const graphAtom = atom({ plugin: 'live-inventory', key: 'graph' } as const, NO_GRAPH, { shape: 'preview' })
 const titleAtom = atom({ plugin: 'live-inventory', key: 'title' } as const, '')
 const openKey = atom({ plugin: 'live-inventory', key: 'open' } as const, '')
 const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
@@ -536,14 +536,38 @@ async function openGraphHtml($: EngineInterface) {
   }
 }
 
+/** A file's text. Above the engine's 4 MB a read, it is taken in pieces and joined before decoding. */
+async function readWhole($: EngineInterface, path: string, size: number) {
+  if (size <= READ_BYTES) return String(await $.fs.read(path))
+  const bytes = new Uint8Array(size)
+  for (let offset = 0; offset < size; offset += READ_BYTES) {
+    const part = await $.fs.read(path, { as: 'bytes', offset, length: Math.min(READ_BYTES, size - offset) })
+    const raw = atob(part.base64)
+    for (let i = 0; i < raw.length; i += 1) bytes[offset + i] = raw.charCodeAt(i)
+  }
+  return new TextDecoder().decode(bytes)
+}
+
+/** Community names graphify wrote beside the graph, by number. None is fine. */
+async function communityNames($: EngineInterface, folder: string): Promise<Record<string, string>> {
+  try {
+    const path = `${folder}/.graphify_labels.json`
+    return (await $.fs.exists(path)) ? (JSON.parse(String(await $.fs.read(path))) as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+let readingGraph = false
+
 /** Reads graphify-out/graph.json of the chat's folder, again only when the file changed. */
 async function readGraphFile($: EngineInterface) {
   try {
     const hasHtml = Boolean(await $.fs.exists(await graphHtmlPath($)))
-    await update($, graphHtmlAtom, () => hasHtml)
+    if ((await read($, graphHtmlAtom)) !== hasHtml) await update($, graphHtmlAtom, () => hasHtml)
     const path = `${await graphOut($)}/graph.json`
     if (!(await $.fs.exists(path))) {
-      await update($, graphAtom, () => NO_GRAPH)
+      if ((await read($, graphAtom)).mtime) await update($, graphAtom, () => NO_GRAPH)
       return
     }
     const stat = await $.fs.stat(path)
@@ -553,8 +577,16 @@ async function readGraphFile($: EngineInterface) {
       await update($, graphAtom, () => ({ ...NO_GRAPH, mtime: stat.mtimeMs, tooBig: true }))
       return
     }
-    const view = readGraph(String(await $.fs.read(path)), stat.mtimeMs)
-    if (view) await update($, graphAtom, () => view)
+    // The timer and a tool call can both get here; one parse of a large graph at a time.
+    if (readingGraph) return
+    readingGraph = true
+    try {
+      const view = readGraph(await readWhole($, path, stat.size), stat.mtimeMs, await communityNames($, await graphOut($)))
+      // A half-written or broken file keeps the last good picture.
+      if (view) await update($, graphAtom, () => view)
+    } finally {
+      readingGraph = false
+    }
   } catch (err) {
     await logError($, 'graph', err)
   }
@@ -1076,6 +1108,8 @@ export const register: Register = on => {
         void readSwitch($)
         if (!off) void readPlan($)
         if (!off) void readHooks($)
+        // Live: a graph rebuilt outside this chat shows up too. Only a changed file is read.
+        if (!off) void readGraphFile($)
       })
     void seed($)
       .then(() => readPlan($))
@@ -1703,7 +1737,7 @@ export const register: Register = on => {
         Svg ? (
           // Across the box's whole inside, past the body's indent, so it sits in the middle.
           <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4} marginLeft={-1}>
-            <Svg {...spin('graph', graphSvg(graph, boxPx), clockNow)} alt={`Graph of ${graph.top.map(n => n.label).join(', ')}`} width={boxPx} height={GRAPH_H} />
+            <Svg {...spin('graph', graphSvg(graph, boxPx), clockNow)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={boxPx} height={GRAPH_H} />
           </Box>
         ) : (
           graph.top.slice(0, 8).map((n, i) => <Text key={`g:${i}:${n.label}`} wrap="truncate-end">{`⬡ ${n.label} (${plural(n.degree, 'link')})`}</Text>)

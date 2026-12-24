@@ -4,7 +4,7 @@ type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
 import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset } from './art'
-import { graphSvg } from './graph'
+import { graphSvg, readGraph } from './graph'
 const MEMORY = [
   { path: '/Users/test/vault/CLAUDE.md', type: 'Project', tokens: 500 },
   { path: '/Users/test/dev/browser-harness/SKILL.md', type: 'User', tokens: 300 },
@@ -323,6 +323,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ text: /No graph/ }), 'own graph back').toBeUndefined()
   })
 
+  test(`a broken graph.json draws no preview and keeps the box (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = { '/Users/test/vault/graphify-out/graph.json': '{"nodes": [' }
+    const clock = setup(on, files, [], [])
+    on('fs.stat', async () => ({ value: { size: 11, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    expect(await ui.find({ text: /No graph for this folder yet/ }), 'the box still draws').toBeDefined()
+    if (surface === 'desktop') expect((await ui.findAll({ type: 'Svg' })).some(s => /^Graph of/.test(String(s.props.alt))), 'no preview').toBe(false)
+  })
+
   test(`clearing the flag lets Show open the pane again (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = { [SW]: JSON.stringify({ 'live-inventory:hidden': true }) }
     const opened: string[] = []
@@ -599,15 +610,25 @@ test('the hooks box names each hook and counts each firing once', { timeoutMs: 3
   expect((await ui.findAll({ type: 'Text', text: /^2x$/ })).length, 'two tool calls, two stops').toBe(2)
 })
 
-test('the graph drawing sits in the middle of its picture', () => {
-  const top = ['aaaa', 'bbbb', 'cccc'].map(label => ({ label, group: 0, degree: 1 }))
-  const svg = graphSvg({ nodes: 3, links: 0, top, edges: [], mtime: 1 }, 400)
-  const [dx, dy] = /translate\((\S+) (\S+)\)/.exec(svg)!.slice(1).map(Number) as [number, number]
-  const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"/g)].map(m => m.slice(1).map(Number) as [number, number, number])
-  const xs = spots.flatMap(([x, , r]) => [x - Math.max(r, 10.4) + dx, x + Math.max(r, 10.4) + dx])
-  const ys = spots.flatMap(([, y, r]) => [y - r + dy, y + r + 14 + dy])
-  expect(Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - 200), 'across').toBeLessThan(0.3)
-  expect(Math.abs((Math.min(...ys) + Math.max(...ys)) / 2 - 120), 'down').toBeLessThan(0.3)
+test('the preview is fitted to the middle of its box, names on hover, and caps a large graph', () => {
+  const ids = Array.from({ length: 400 }, (_, i) => `n${i}`)
+  const text = JSON.stringify({
+    nodes: ids.map((id, i) => ({ id, label: `name<${i}>`, community: i % 3 })),
+    links: ids.slice(1).map((id, i) => ({ source: id, target: ids[i % 20] })),
+  })
+  const view = readGraph(text, 1, { '0': 'Zero club' })!
+  expect([view.nodes, view.links, view.top.length], 'all counted, the best drawn').toEqual([400, 399, 150])
+  const svg = graphSvg(view, 400)
+  expect(svg, 'says what is shown').toContain('150 most connected of 400 nodes')
+  expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · Zero club · \d+ links/)
+  expect(svg).toContain('.n:hover text{opacity:1}')
+  expect(svg, 'still, when there are many links').not.toContain('<animate')
+  expect(svg.length, 'inside the Svg limit').toBeLessThan(131072)
+  const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)"/g)].map(m => [Number(m[1]), Number(m[2])] as const)
+  const xs = spots.map(s => s[0])
+  const ys = spots.map(s => s[1])
+  expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], 'fills the box').toEqual([34, 366, 16, 214])
+  expect(readGraph('{"nodes": [', 1), 'broken file').toBeNull()
 })
 
 test('the pet is stretched down by one scale for the whole sprite', () => {
