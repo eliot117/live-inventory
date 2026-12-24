@@ -415,8 +415,8 @@ export function titleStrip(id: SectionId, title: string, right: string, width: n
       : '') +
       iconAt(id, 6, 4, 26, color, 2) +
       label(STRIP_TEXT_X, 'start', title) +
-      // The Graphify count ends 3px short: clear of the lit outline's light and of the button.
+      // The Graphify count ends 11px short: clear of the lit outline's light, with a little air before the button.
       // The graph box has no fold arrow, so its longer count gets that room, at what its digits really take up.
-      label(id === 'graph' ? full - 3 : w - STRIP_END, 'end', id === 'graph' ? stripCount(title, right, full, 0, 7.5) : stripCount(title, right, w)),
+      label(id === 'graph' ? full - 11 : w - STRIP_END, 'end', id === 'graph' ? stripCount(title, right, full - 8, 0, 7.5) : stripCount(title, right, w)),
   )
 }

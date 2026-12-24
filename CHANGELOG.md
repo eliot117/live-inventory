@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.30.2] - 2026-12-25
+### Changed
+- The Graphify title line sits a little further left, with more space before its button.
+
 ## [0.30.1] - 2026-12-25
 ### Changed
 - The Graphify title line names the graph first: Folder · 121 nodes · 201 links.
