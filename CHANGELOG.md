@@ -2,6 +2,12 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.30.1] - 2026-12-25
+### Changed
+- The Graphify title line names the graph first: Folder · 121 nodes · 201 links.
+- The travelling lights run only on links between groups; links inside a group are still lines.
+- Open switches to the graph's tab when one is already there, and reuses the built copy while graph.html is unchanged, so it is faster.
+
 ## [0.30.0] - 2026-12-25
 ### Changed
 - The Folder and Session buttons no longer run `/graphify` in the chat. They ask the `graphify-request.py` hook to build the graph in the background on Haiku, and the box follows its status file. Without that hook the buttons are not shown.

@@ -373,9 +373,10 @@ export const stripFits = (title: string, width: number) => width >= STRIP_TEXT_X
 function stripCount(title: string, right: string, width: number, arrow = STRIP_ARROW, char = STRIP_CHAR): string {
   const room = width - STRIP_TEXT_X - title.length * STRIP_CHAR - 10 - STRIP_END - arrow
   const parts = right.replace(' of ', '/').split(' · ')
-  // Three parts (nodes, links, which graph) lose the middle one first.
-  const short = parts.length > 2 ? `${parts[0]} · ${parts.at(-1)}` : parts[0]!
-  return [right, short, parts[0]!].find(r => r.length * char <= room) ?? ''
+  // Three parts (which graph, nodes, links) lose the links first, then the graph's name.
+  const three = parts.length > 2
+  const short = three ? `${parts[0]} · ${parts[1]}` : parts[0]!
+  return [right, short, parts[three ? 1 : 0]!].find(r => r.length * char <= room) ?? ''
 }
 
 /** Whether a wide fold button fits between the title and the arrow's place. */

@@ -336,6 +336,27 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ key: 'open-note' }), 'no message').toBeUndefined()
   })
 
+  test(`Open switches to the graph's tab when it is already open (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const page = await graphPage(DRAWING)
+    const url = 'file:///Users/test/vault/graphify-out/graph-panel.html'
+    const used: string[] = []
+    let open = false
+    setup(on, { '/Users/test/vault/graphify-out/graph.html': page.html }, [], [], undefined, undefined, undefined, e => {
+      const call = e as { tool: string; tabId?: string }
+      used.push(call.tool.split('__').pop()!)
+      if (call.tool === 'mcp__Claude_Browser__preview_start') open = true
+      if (call.tool === 'mcp__Claude_Browser__tabs_context') return { result: JSON.stringify({ tabs: open ? [{ tabId: 'tab-7', origin: url }] : [] }) }
+      return { result: 'ok' }
+    })
+    on('http.fetch', async () => ({ value: { status: 200, ok: true, headers: {}, text: page.answer } }) as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    await ui.press({ key: 'graph-open' })
+    used.length = 0
+    await ui.press({ key: 'graph-open' })
+    expect(used, 'the same tab, brought forward').toEqual(['tabs_context', 'tabs_select', 'show_pane'])
+  })
+
   test(`Open says so in the box when the side panel cannot show it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const seen = openSetup(on, await graphPage(DRAWING), () => ({ deny: 'no side panel here' }))
     const ui = await openPane($, seen.clock)
@@ -460,7 +481,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       const line = c.found ? /Session graph \(shared\): \/Users\/other\/fam/ : /Folder graph: vault\/graphify-out/
       expect(await ui.find({ text: line }), 'the footer names the graph').toBeDefined()
       expect(await ui.find({ key: 'graph-session' }), 'no build button while a graph shows').toBeUndefined()
-      const counted = new RegExp(`links? · ${c.found ? 'Session' : 'Folder'}`)
+      const counted = new RegExp(`${c.found ? 'Session' : 'Folder'} · \\d`)
       if (surface === 'desktop') expect((await titleRows(ui)).some(r => counted.test(String(r.props.source))), 'the header says which graph').toBe(true)
       else expect(await ui.find({ text: counted }), 'the header says which graph').toBeDefined()
       const box = async (args: string) => ((await $.command.run({ command: 'graphify-box', args } as never)) as { text?: string }).text
@@ -868,7 +889,7 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · \d+ links<\/tspan><tspan [^>]*fill="#\w+">Zero club</)
   expect(svg).toContain('.n:hover text{opacity:1}')
   expect(svg, 'lights travel along the links').toContain('<animate attributeName="stroke-dashoffset"')
-  expect(svg, 'still quick inside a community').toContain('dur="0.27s"')
+  expect(svg, 'no light inside a community').not.toContain('dur="0.27s"')
   expect(svg.length, 'inside the Svg limit').toBeLessThan(131072)
   // The solid dots only: the unseen rings to point at are drawn over them.
   const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="#/g)].map(m => [Number(m[1]), Number(m[2]), Number(m[3])] as const)
@@ -1177,7 +1198,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect((await ui.findAll({ type: 'Svg' })).some(s => /^Graph of register/.test(String(s.props.alt))), 'drawn').toBe(true)
       const drawn = (await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!
       expect(drawn.props.isInteractive, 'in a frame, so a redraw leaves the lights running').toBe(true)
-      expect(String(drawn.props.source), 'each light runs one whole gap, so there is no seam').toContain('from="46" to="0"')
+      expect(String(drawn.props.source), 'one community only: no links between groups, so no lights').not.toContain('stroke-dashoffset')
       const tall = async () => Number((await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!.props.height)
       const was = await tall()
       const drawing = async () => (await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!.props
@@ -1319,8 +1340,8 @@ test('every other circle is drawn the same way as the logo', () => {
 })
 
 test('a narrow title keeps the node count and which graph it is', () => {
-  const drawn = titleStrip('graph', 'Graphify', '121 nodes · 201 links · folder', 270, false)
-  expect(drawn).toContain('121 nodes · folder<')
+  const drawn = titleStrip('graph', 'Graphify', 'folder · 121 nodes · 201 links', 270, false)
+  expect(drawn).toContain('folder · 121 nodes<')
 })
 
 test('the lit title strip never lets the count run into the title', () => {
@@ -1352,7 +1373,7 @@ test('a folder with no graph of its own shows the session graph', { timeoutMs: 3
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
   expect(await ui.find({ text: /2 nodes . 1 link/ }), 'drawn from graphify-session').toBeDefined()
-  expect((await titleRows(ui)).concat(await ui.findAll({ type: 'Text' }) as never).some(r => /links? · Session/.test(String(r.props.source ?? r.text))), 'named a session graph').toBe(true)
+  expect((await titleRows(ui)).concat(await ui.findAll({ type: 'Text' }) as never).some(r => /Session · \d/.test(String(r.props.source ?? r.text))), 'named a session graph').toBe(true)
   expect(await ui.find({ key: 'graph-folder' }), 'a graph shows: nothing to build').toBeUndefined()
 })
 
@@ -1426,7 +1447,7 @@ test('a graph that arrives after the failure is shown, and said once', { timeout
   files[FOLDER] = graphOf(2)
   await tick(2)
   expect(await ui.find({ text: /made no graph/ }), 'the message goes').toBeUndefined()
-  expect((await titleRows(ui)).some(r => /2 nodes · 1 links · Folder/.test(String(r.props.source))), 'the box turns from the chosen folder to the new graph').toBe(true)
+  expect((await titleRows(ui)).some(r => /Folder · 2 nodes · 1 links/.test(String(r.props.source))), 'the box turns from the chosen folder to the new graph').toBe(true)
   expect(said).toEqual(['Live Inventory: graph built: 2 nodes, 1 link, folder'])
 })
 

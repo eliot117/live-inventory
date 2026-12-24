@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import { claudeDirOf, findPaths, mkdirs, removeFile } from './platform'
-import { openInSidePanel, panelCopy } from './panel'
+import { freshCopy, openInSidePanel, panelCopy } from './panel'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { BuildKind, GraphBuild, CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan, PlanStep, PluginItem, PluginRow, Running, SkillRow, Team } from '../types'
@@ -705,7 +705,10 @@ async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
   return `This chat now shows the graph in ${dir}/graphify-out.${found}${hiddenNote}`
 }
 
-/** Shows the folder's graph.html in a new tab of the app's side panel, never in a browser; the box says why when it cannot. */
+// Which page, at which version of graph.html, Open showed last.
+let openedAt = ''
+
+/** Shows the folder's graph.html in a tab of the app's side panel, never in a browser; the box says why when it cannot. */
 async function openGraphHtml($: EngineInterface) {
   // The first Open may be downloading; a second press meanwhile would race it.
   if (opening) return
@@ -718,8 +721,11 @@ async function openGraphHtml($: EngineInterface) {
       $.ui.toast('graphify-out/graph.html is no longer there.')
       return
     }
-    const page = await panelCopy($, path)
-    await openInSidePanel($, page).catch(err => {
+    const at = await $.fs.stat(path).then(s => s.mtimeMs, () => 0)
+    const page = (await freshCopy($, path)) || (await panelCopy($, path))
+    // A tab already showing the page is only loaded again when the graph changed since it was last opened.
+    const changed = openedAt !== `${page}|${at}`
+    await openInSidePanel($, page, changed).then(() => void (openedAt = `${page}|${at}`)).catch(err => {
       throw new Error(`the side panel could not open it (${err instanceof Error ? err.message : err}). The page is ${page}`)
     })
   } catch (err) {
@@ -2161,11 +2167,11 @@ export const register: Register = on => {
       const labels = [...kinds.map(kind => (build.kind === kind ? 'creating' : capital(kind))), ...(last ? [last] : [])]
       const buttonCols = labels.reduce((sum, label) => sum + label.length + 5, 0)
       const shownKind = graph.nodes ? await graphKind($, await graphOut($)) : ''
-      let graphCount = shownKind ? `${graph.nodes} nodes · ${graph.links} links · ${capital(shownKind)}` : ''
+      let graphCount = shownKind ? `${capital(shownKind)} · ${graph.nodes} nodes · ${graph.links} links` : ''
       // The title row keeps its name and whole count beside the buttons, or they go on the row under it.
       const inTitle = Math.floor((width - 4 - buttonCols) * COL_PX) >= 82 + (8 + graphCount.length) * 8.5
       // A terminal's title row is text, which nothing shortens: a narrow one drops the link count.
-      if (!Svg && shownKind && graphCount.length > width - 16 - (inTitle ? buttonCols : 0)) graphCount = `${graph.nodes} nodes · ${capital(shownKind)}`
+      if (!Svg && shownKind && graphCount.length > width - 16 - (inTitle ? buttonCols : 0)) graphCount = `${capital(shownKind)} · ${graph.nodes} nodes`
       const buttons = (
         <Box key="buttons" flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
           {kinds.map((kind, i) => titleButton(`graph-${kind}`, labels[i]!))}

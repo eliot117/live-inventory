@@ -631,7 +631,8 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
   // So many links that no light would fit are walked either way: shorter still.
   const oneWay = view.edges.length < 4000
   const drawn = [...paths.values()].sort((a, b) => Number(a.own) - Number(b.own)).map(o => ({ ...o, d: trails(grid, o.edges, oneWay) }))
-  const long = drawn.reduce((sum, p) => sum + p.d.length, 0)
+  // Only links between communities carry a light; a link inside one is a still line.
+  const long = drawn.reduce((sum, p) => sum + (p.own ? 0 : p.d.length), 0)
   // The lights repeat every path, so a large graph does without the wide soft one, and a very large one without both.
   const halo = long < 16000
   const lit = long < 36000
@@ -639,14 +640,14 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
   const fine = view.edges.length > 700 ? 0.7 : 1
   const lines = drawn
     .map(({ stroke, own, d }) => {
-      // Over each link, a soft light that travels from its source to its target: a wide faint dash under a fine one.
+      // Over each link between communities, a soft light that travels from its source to its target: a wide faint dash under a fine one.
       // Both move one whole gap a turn, so the loop has no seam.
       const light = (wide: number, seen: number) =>
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="${own ? 0.27 : 0.4}s" repeatCount="indefinite"/></path>`
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="0.4s" repeatCount="indefinite"/></path>`
       return (
         `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${((own ? 1.1 : 0.8) * fine) / q}" stroke-opacity="${(own ? 0.65 : 0.28) * fine}"/>` +
-        (halo ? light(own ? 5 : 4, own ? 0.2 : 0.14) : '') +
-        (lit ? light(own ? 2 : 1.6, own ? 0.9 : 0.6) : '')
+        (halo && !own ? light(4, 0.14) : '') +
+        (lit && !own ? light(1.6, 0.6) : '')
       )
     })
     .join('')

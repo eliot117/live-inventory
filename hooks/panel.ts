@@ -120,12 +120,49 @@ export async function panelCopy($: EngineInterface, html: string): Promise<strin
   return out
 }
 
-/** Opens a local page in a new tab of the app's side panel. Throws when the panel cannot; nothing else opens it. */
-export async function openInSidePanel($: EngineInterface, path: string): Promise<void> {
+/** graph-panel.html where it is at least as new as the graph.html it copies, else ''. Saves building it again. */
+export async function freshCopy($: EngineInterface, html: string): Promise<string> {
+  const out = html.replace(/[^/\\]*$/, 'graph-panel.html')
+  try {
+    if (!(await $.fs.exists(out))) return ''
+    const [made, from] = [await $.fs.stat(out), await $.fs.stat(html)]
+    return made.mtimeMs >= from.mtimeMs ? out : ''
+  } catch {
+    return ''
+  }
+}
+
+const plain = (url: string) => {
+  try {
+    return decodeURIComponent(url).toLowerCase()
+  } catch {
+    return url.toLowerCase()
+  }
+}
+
+/** The side panel tab already showing this address, or ''. */
+async function tabShowing($: EngineInterface, url: string): Promise<string> {
+  try {
+    const ran = await $.tool.call({ tool: 'mcp__Claude_Browser__tabs_context' })
+    const said = ran.text ?? (typeof ran.result === 'string' ? ran.result : '')
+    for (const [, id, at] of said.matchAll(/"tabId":\s*"([^"]+)",\s*"origin":\s*"([^"]+)"/g)) if (plain(at!) === plain(url)) return id!
+  } catch {
+    // No list of tabs: a new one is opened.
+  }
+  return ''
+}
+
+/**
+ * Shows a local page in the app's side panel: the tab that already has it, loaded again when `changed`, else a
+ * new tab. Throws when the panel cannot; nothing else opens it.
+ */
+export async function openInSidePanel($: EngineInterface, path: string, changed: boolean): Promise<void> {
   const url = `file:///${encodeURI(path.replace(/\\/g, '/').replace(/^\//, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')}`
-  const ran = await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url })
+  const tabId = await tabShowing($, url)
+  const ran = tabId ? await $.tool.call({ tool: 'mcp__Claude_Browser__tabs_select', tabId }) : await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url })
   if (ran.deny !== undefined) throw new Error(ran.deny)
   if (ran.isError) throw new Error('the side panel refused the page')
+  if (tabId && changed) await $.tool.call({ tool: 'mcp__Claude_Browser__navigate', tabId, url }).catch(() => undefined)
   // The tab is open; bringing the panel forward is a nicety.
   await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' }).catch(() => undefined)
 }
