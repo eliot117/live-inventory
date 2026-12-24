@@ -252,25 +252,22 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ key: 'hide' }), 'no Hide button').toBeUndefined()
   })
 
-  for (const paneTool of [true, false]) {
-    test(`Open shows graph.html ${paneTool ? "in the app's Browser pane" : 'in the system browser where there is no pane'} (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-      const files: Record<string, string> = { '/Users/test/vault/graphify-out/graph.html': '<html></html>' }
-      const runs: string[][] = []
-      const calls: Array<{ tool: string; url?: string }> = []
-      const clock = setup(on, files, [], runs, undefined, undefined, undefined, e => {
-        calls.push(e as never)
-        return paneTool ? undefined : { deny: 'No tool has that name.' }
-      })
-      await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-      await clock.settle()
-      const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
-      expect(await ui.find({ key: 'graph-hide' }), 'Open replaces Hide').toBeUndefined()
-      await ui.press({ key: 'graph-open' })
-      const toSystem = runs.flat().some(a => /graphify-out[\\/]graph\.html$/.test(a))
-      expect(calls.find(c => c.tool === 'mcp__Claude_Browser__preview_start')?.url).toBe('file:///Users/test/vault/graphify-out/graph.html')
-      expect(toSystem, 'handed to the system only without the pane').toBe(!paneTool)
+  test(`Open shows graph.html in the system browser, which has web access (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = { '/Users/test/vault/graphify-out/graph.html': '<html></html>' }
+    const runs: string[][] = []
+    const calls: string[] = []
+    const clock = setup(on, files, [], runs, undefined, undefined, undefined, e => {
+      calls.push((e as { tool: string }).tool)
+      return undefined
     })
-  }
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    expect(await ui.find({ key: 'graph-hide' }), 'Open replaces Hide').toBeUndefined()
+    await ui.press({ key: 'graph-open' })
+    expect(runs.flat().some(a => /graphify-out[\\/]graph\.html$/.test(a)), 'handed to the system').toBe(true)
+    expect(calls, 'no pane tab').not.toContain('mcp__Claude_Browser__preview_start')
+  })
 
   test(`a graph too big for one picture still draws, and the box names it (${surface})`, { timeoutMs: 60000 }, async ($, on) => {
     const nodes = Array.from({ length: 900 }, (_, i) => ({ id: `n${i}`, label: `a fairly long node name number ${i}`, community: i % 9 }))
@@ -288,6 +285,111 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ text: /could not draw/ }), 'no error').toBeUndefined()
     expect(await ui.find({ text: /Folder graph: vault\/graphify-out/ }), 'names the graph').toBeDefined()
   })
+
+  const tiny = JSON.stringify({ nodes: [{ id: 'a', label: 'a' }, { id: 'b', label: 'b' }], links: [{ source: 'a', target: 'b' }] })
+  const turnEnd = { turnId: 't1', answer: '', reason: 'answer', durationMs: 1, steps: 1 } as never
+
+  for (const kind of ['folder', 'session'] as const) {
+    test(`the ${kind} button runs /graphify ${kind}, reads creating, then hides (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+      const files: Record<string, string> = {}
+      const sent: string[] = []
+      on('command.run', { command: 'graphify' }, async (_$, e) => (sent.push(`/${e.command} ${e.args}`), {}) as never)
+      on('turn.complete', async () => ({ text: '' }) as never)
+      on('prompt.submit', async (_$, e) => ({ text: (e as { text: string }).text }) as never)
+      on('agent.list', async () => ({ value: [] }) as never)
+      const clock = setup(on, files, [], [])
+      on('fs.stat', async () => ({ value: { size: tiny.length, mtimeMs: 9, kind: 'file', isLink: false } }) as never)
+      await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+      await clock.settle()
+      const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+      expect(await ui.find({ key: 'graph-folder' }), 'folder button').toBeDefined()
+      expect(await ui.find({ key: 'graph-session' }), 'session button').toBeDefined()
+      expect(await ui.find({ key: 'graph-hide' }), 'Hide stays beside them').toBeDefined()
+
+      await ui.press({ key: `graph-${kind}` })
+      await clock.settle()
+      await ui.press({ key: `graph-${kind}` })
+      await clock.settle()
+      expect(sent, 'one command, however often pressed').toEqual([`/graphify ${kind}`])
+      expect(await ui.find({ type: 'Text', text: /^ {2}creating {2}$/ }), 'reads creating').toBeDefined()
+
+      files[`/Users/test/vault${kind === 'session' ? '/graphify-session' : ''}/graphify-out/graph.json`] = tiny
+      await $.turn.complete(turnEnd)
+      await clock.settle()
+      expect(await ui.find({ type: 'Text', text: /^ {2}creating {2}$/ }), 'done').toBeUndefined()
+      expect(await ui.find({ key: `graph-${kind}` }), 'its button is gone').toBeUndefined()
+      expect(await ui.find({ key: `graph-${kind === 'folder' ? 'session' : 'folder'}` }), 'the other stays').toBeDefined()
+      expect(await ui.find({ text: /ended without a graph/ }), 'no error').toBeUndefined()
+      if (kind === 'folder') expect(await ui.find({ text: /Folder graph/ }), 'shows the new graph').toBeDefined()
+      else expect(await ui.find({ text: /Chosen graph/ }), 'no chosen-graph line').toBeUndefined()
+    })
+  }
+
+  test(`a build that leaves no graph says so once its turn and agents ended (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    let running = true
+    const files: Record<string, string> = {}
+    on('command.run', { command: 'graphify' }, async () => ({}) as never)
+    on('turn.complete', async () => ({ text: '' }) as never)
+    on('prompt.submit', async (_$, e) => ({ text: (e as { text: string }).text }) as never)
+    on('agent.list', async () => ({ value: running ? [{ id: 'b1', description: 'part', type: 'general-purpose', status: 'running' }] : [] }) as never)
+    const clock = setup(on, files, [], [])
+    on('fs.stat', async () => ({ value: { size: tiny.length, mtimeMs: 9, kind: 'file', isLink: false } }) as never)
+    const submit = (args: string) => $.prompt.submit({ text: `/graphify ${args}`, command: { name: 'graphify', args } } as never)
+    const creating = { type: 'Text', text: /^ {2}creating {2}$/ } as const
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    await ui.press({ key: 'graph-folder' })
+    await clock.settle()
+    running = false
+    await $.turn.complete(turnEnd)
+    await clock.settle()
+    expect(await ui.find(creating), 'a turn that was already running is not the build').toBeDefined()
+
+    running = true
+    await submit('folder')
+    await $.turn.complete(turnEnd)
+    await clock.settle()
+    expect(await ui.find(creating), 'agents still run').toBeDefined()
+    running = false
+    await clock.advance(3000)
+    await clock.settle()
+    expect(await ui.find({ text: /\/graphify folder has made no graph yet/ }), 'the timer ends it').toBeDefined()
+
+    files['/Users/test/vault/graphify-out/graph.json'] = tiny
+    await clock.advance(3000)
+    await clock.settle()
+    expect(await ui.find({ text: /made no graph/ }), 'a graph made after all takes the message away').toBeUndefined()
+
+    await ui.press({ key: 'graph-session' })
+    await clock.settle()
+    await $.session.start({ source: 'resume', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    expect(await ui.find(creating), 'a resume drops it').toBeUndefined()
+  })
+
+  test(`a graph already built hides the button that made it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files = { '/Users/test/vault/graphify-out/graph.json': tiny, '/Users/test/vault/graphify-session/graphify-out/graph.json': tiny }
+    const clock = setup(on, files, [], [])
+    on('fs.stat', async () => ({ value: { size: tiny.length, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    expect(await ui.find({ key: 'graph-folder' })).toBeUndefined()
+    expect(await ui.find({ key: 'graph-session' })).toBeUndefined()
+  })
+
+  for (const source of ['startup', 'resume', 'compact', 'clear'] as const) {
+    test(`a chat that starts by ${source} shows the graph its folder already has (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+      const graph = JSON.stringify({ nodes: [{ id: 'a', label: 'a' }, { id: 'b', label: 'b' }], links: [{ source: 'a', target: 'b' }] })
+      const clock = setup(on, { '/Users/test/vault/graphify-out/graph.json': graph }, [], [])
+      on('fs.stat', async () => ({ value: { size: graph.length, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+      await $.session.start({ source, cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+      await clock.settle()
+      const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+      expect(await ui.find({ text: /Folder graph: vault\/graphify-out/ })).toBeDefined()
+    })
+  }
 
   test(`a graph an earlier version kept in the chat does not break the pane (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     // 0.11 stored nodes with no community or place, and no shape tag.
@@ -349,7 +451,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(await ui.find({ text: /Graph from/ }), 'no source line in the box').toBeUndefined()
     await ui.press({ key: 'graph-open' })
-    expect(shown.some(u => /\/graph-a\/graphify-out\/graph\.html$/.test(u)), 'opens that graph').toBe(true)
+    expect(runs.flat().some(a => /graph-a[\\/]graphify-out[\\/]graph\.html$/.test(a)), 'opens that graph').toBe(true)
     expect(files[SW], 'nothing shared with other chats').toBeUndefined()
 
     expect(await box('path session'), 'shortcut').toMatch(/vault\/graphify-session\/graphify-out/)

@@ -13,13 +13,18 @@ const MOST_NODES = 5000
 const MIDDLE_FROM = 5
 // And the groups round the middle one are drawn in toward it by this much.
 const DRAW_IN = 0.86
+const DRAW_IN_PACKED = 0.64
 // The most the drawing is opened out to use the box.
 const FILL = 1.4
 const MOST_LINKS = 12000
 /** The most characters one Svg takes. One over, and the app refuses the whole pane. */
 export const SVG_MOST = 131072
+// What the pane still adds after the fit: the space that centres the graph in the box.
+const SVG_SPARE = 32
 /** How tight each cluster is drawn about its middle: the room this frees is where the titles go. */
 const GATHER = 0.84
+// With enough communities to have a middle one they are drawn larger, which closes the gaps between them.
+const PACKED = 1.05
 /** Raise when the drawing changes, so a picture kept from an older version is worked out again. */
 export const LAYOUT = 7
 /** From one light on a link to the next, in pixels. */
@@ -533,7 +538,7 @@ export function graphSvg(view: GraphView, width: number, height = graphHeight(vi
     let edges = view.edges
     let svg = drawGraph(view, width, height)
     // Dots and links alone can be more than one picture holds: then a quarter of the links go, until it fits.
-    while (phased(svg, 0).length > SVG_MOST && edges.length) {
+    while (phased(svg, 0).length > SVG_MOST - SVG_SPARE && edges.length) {
       edges = edges.filter((_, i) => i % 4 !== 3)
       svg = drawGraph({ ...view, edges }, width, height)
     }
@@ -563,6 +568,7 @@ function drawGraph(view: GraphView, width: number, height: number): string {
   const groups = [...members].map(([group, ids]) => ({ group, ids, x: mean(ids, 'x'), y: mean(ids, 'y') }))
   const hub = hubOf(view.top.map(o => o.group), view.edges)
   const spots: Spot[] = new Array(n)
+  const [gather, drawIn] = groups.length < MIDDLE_FROM ? [GATHER, DRAW_IN] : [PACKED, DRAW_IN_PACKED]
   const base = Math.min(4.5, Math.max(1.3, Math.sqrt((w * h) / (n || 1)) / 7))
   view.top.forEach((o, i) => (spots[i] = { x: 0, y: 0, r: Math.min(base * 2.4, base + (Math.sqrt(o.degree) * base) / 6) }))
   for (const [axis, size, pad, fit, lo, hi] of [['x', w, PAD_X, fitX, x0, x1], ['y', h, PAD_Y, fitY, y0, y1]] as const) {
@@ -570,12 +576,12 @@ function drawGraph(view: GraphView, width: number, height: number): string {
     // The most linked community is the middle, where there is one; else the middle of them all.
     const at = groups.find(g => g.group === hub)?.[axis] ?? (lo + hi) / 2
     // Each side of the middle is opened out to its own edge, leaving room for the community that reaches it.
-    const reach = (far: number, over: number) => (Math.abs(far - at) > 1e-6 ? Math.max(0, size / 2 - pad - over * own * GATHER) / Math.abs(far - at) : fit)
+    const reach = (far: number, over: number) => (Math.abs(far - at) > 1e-6 ? Math.max(0, size / 2 - pad - over * own * gather) / Math.abs(far - at) : fit)
     const down = reach(first, first - lo)
     const up = reach(final, hi - final)
     for (const g of groups) {
-      const mid = size / 2 + (g[axis] - at) * (g[axis] < at ? down : up) * DRAW_IN
-      for (const i of g.ids) spots[i]![axis] = mid + (view.top[i]![axis] - g[axis]) * own * GATHER
+      const mid = size / 2 + (g[axis] - at) * (g[axis] < at ? down : up) * drawIn
+      for (const i of g.ids) spots[i]![axis] = mid + (view.top[i]![axis] - g[axis]) * own * gather
     }
   }
   // Then opened out about the middle until the farthest dot is near the edge: room to read, the middle unmoved.
@@ -627,7 +633,7 @@ function drawGraph(view: GraphView, width: number, height: number): string {
       // Over each link, a soft light that travels from its source to its target: a wide faint dash under a fine one.
       // Both move one whole gap a turn, so the loop has no seam.
       const light = (wide: number, seen: number) =>
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="${own ? 0.75 : 1.2}s" repeatCount="indefinite"/></path>`
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="${own ? 0.2 : 0.3}s" repeatCount="indefinite"/></path>`
       return (
         `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${((own ? 1.1 : 0.8) * fine) / q}" stroke-opacity="${(own ? 0.65 : 0.28) * fine}"/>` +
         (halo ? light(own ? 5 : 4, own ? 0.2 : 0.14) : '') +

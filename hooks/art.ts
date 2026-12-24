@@ -304,8 +304,9 @@ const goesRound = (svg: string) => /type="rotate"|attributeName="stroke-dashoffs
  */
 export function turning() {
   const held = new Map<string, { plain: string; source: string }>()
-  return (key: string, plain: string, now: number): { source: string; isInteractive: boolean } => {
-    if (!goesRound(plain)) {
+  // `framed`: a picture drawn in a frame, held still however it moves, since a new source reloads it.
+  return (key: string, plain: string, now: number, framed = false): { source: string; isInteractive: boolean } => {
+    if (!framed && !goesRound(plain)) {
       held.delete(key)
       return { source: phased(plain, now), isInteractive: false }
     }
@@ -364,6 +365,10 @@ export const COL_PX = 7.5
 // The Graphify strip is a few pixels longer, so its count stands nearer the button beside it.
 export const stripReach = (width: number, id?: SectionId) => Math.round(width * 0.03) + (id === 'graph' ? 4 : 0)
 
+/** A picture with `by` px of nothing on its left, so that centred in a row it lands `by / 2` further right. */
+export const shifted = (svg: string, by: number) =>
+  svg.replace(/viewBox="0 0 (\d+) (\d+)" width="\d+"/, (_, w: string, h: string) => `viewBox="${-by} 0 ${Number(w) + by} ${h}" width="${Number(w) + by}"`)
+
 /** The narrowest strip that holds this title. Anything narrower keeps the ordinary title row. */
 export const stripFits = (title: string, width: number) => width >= STRIP_TEXT_X + title.length * STRIP_CHAR + 12
 
@@ -410,6 +415,6 @@ export function titleStrip(id: SectionId, title: string, right: string, width: n
       iconAt(id, 6, 4, 26, color, 2) +
       label(STRIP_TEXT_X, 'start', title) +
       // The Graphify count stands a little further right, still inside the lit rectangle.
-      label(id === 'graph' ? full - 6 : w - STRIP_END, 'end', stripCount(title, right, w)),
+      label(id === 'graph' ? full - 4 : w - STRIP_END, 'end', stripCount(title, right, w)),
   )
 }

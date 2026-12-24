@@ -2,12 +2,12 @@ import { atom, read, update } from 'claude-code'
 import { claudeDirOf, findPaths, mkdirs, openWith, removeFile } from './platform'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
-import type { CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan, PlanStep, PluginItem, PluginRow, Running, SkillRow, Team } from '../types'
+import type { BuildKind, GraphBuild, CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan, PlanStep, PluginItem, PluginRow, Running, SkillRow, Team } from '../types'
 import type { GraphView } from '../types'
 import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
 import { GRAPH_H, graphHeight, LAYOUT, MAX_GRAPH_BYTES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
-import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
+import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, shifted, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
 import { NEEDS_YOU, isTestCommand, kindOf, petPose, poseExpires, type PetInput } from './pet'
 import { CONNECTOR_NAMES, connectorName as nameOf, splitTool } from './connectors'
@@ -65,6 +65,13 @@ const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
 const graphBoxAtom = atom({ plugin: 'live-inventory', key: 'graphBox' } as const, true)
 const graphHtmlAtom = atom({ plugin: 'live-inventory', key: 'graphHtml' } as const, false)
 const graphDirAtom = atom({ plugin: 'live-inventory', key: 'graphDir' } as const, '')
+const NO_BUILD: GraphBuild = { kind: '', ran: false, ended: false, error: '', failed: '' }
+const buildAtom = atom({ plugin: 'live-inventory', key: 'graphRun' } as const, NO_BUILD)
+// Which of the two graphs already exist: a button whose graph is built is not shown.
+const builtAtom = atom({ plugin: 'live-inventory', key: 'graphBuilt' } as const, { folder: false, session: false })
+const BUILD_KINDS = ['folder', 'session'] as const
+// Taller stops here.
+const TALL_MOST = 1600
 // How much taller or shorter than its own height the graph is drawn, for every chat.
 const graphTallAtom = atom({ plugin: 'live-inventory', key: 'graphTall' } as const, 0)
 const TALL_STEP = 160
@@ -512,8 +519,10 @@ async function graphSource($: EngineInterface, found: boolean): Promise<string> 
     return `Looked for ${short(`${out}/graph.json`)}${also}: not found.`
   }
   const session = `${cwd}/graphify-session/graphify-out`
-  const kind = chosen ? 'Chosen graph' : out === session ? 'Session graph' : 'Folder graph'
-  const other = !chosen && out !== session && (await $.fs.exists(`${session}/graph.json`)) ? ' · /graphify-box path session shows the session graph' : ''
+  // A graph the person picked needs no line.
+  if (chosen) return ''
+  const kind = out === session ? 'Session graph' : 'Folder graph'
+  const other = out !== session && (await $.fs.exists(`${session}/graph.json`)) ? ' · /graphify-box path session shows the session graph' : ''
   return `${kind}: ${short(out)}${other}`
 }
 const graphHtmlPath = async ($: EngineInterface) => `${await graphOut($)}/graph.html`
@@ -548,27 +557,7 @@ async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
   return `This chat now shows the graph in ${dir}/graphify-out.${found}${hiddenNote}`
 }
 
-/**
- * Opens a page in a tab of the app's Browser pane. Only for a page inside the chat's folder: the pane
- * shows one from outside it without web access, and graph.html loads its drawing library from the web.
- */
-async function openInAppPane($: EngineInterface, path: string): Promise<boolean> {
-  try {
-    const cwd = slashes(await $.session.cwd()).replace(/\/$/, '')
-    if (!slashes(path).toLowerCase().startsWith(`${cwd.toLowerCase()}/`)) return false
-    const url = `file:///${encodeURI(slashes(path).replace(/^\//, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')}`
-    const ran = await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url })
-    if (ran.deny !== undefined || ran.isError) return false
-    // The tab is open; bringing the pane forward is a nicety.
-    await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' }).catch(() => undefined)
-    return true
-  } catch {
-    // No Browser pane here (a terminal, or an app without the tool).
-    return false
-  }
-}
-
-/** Opens the folder's graph.html: in the app's Browser pane where it can, else in the system browser. */
+/** Opens the folder's graph.html in the system browser: the app's Browser pane gives a local file no web access, which graph.html needs. */
 async function openGraphHtml($: EngineInterface) {
   try {
     const path = await graphHtmlPath($)
@@ -577,13 +566,75 @@ async function openGraphHtml($: EngineInterface) {
       $.ui.toast('graphify-out/graph.html is no longer there.')
       return
     }
-    if (await openInAppPane($, path)) return
     const done = await openWith($, path)
     if (done.exitCode !== 0) $.ui.toast(`Could not open graph.html: ${done.stderr.trim() || `exit ${done.exitCode}`}`)
   } catch (err) {
     await logError($, 'open graph', err)
     $.ui.toast('Could not open graph.html.')
   }
+}
+
+/** The folder whose graphify-out holds a button's graph: the chat's own, or the session corpus beside it. */
+async function buildDir($: EngineInterface, kind: BuildKind) {
+  const cwd = slashes(await $.session.cwd()).replace(/\/$/, '')
+  return kind === 'session' ? `${cwd}/graphify-session` : cwd
+}
+
+const isBuilt = async ($: EngineInterface, kind: BuildKind) => Boolean(await $.fs.exists(`${await buildDir($, kind)}/graphify-out/graph.json`))
+
+/** Notes which buttons are still needed. */
+async function readBuilt($: EngineInterface) {
+  const now = { folder: await isBuilt($, 'folder'), session: await isBuilt($, 'session') }
+  const had = await read($, builtAtom)
+  if (had.folder !== now.folder || had.session !== now.session) await update($, builtAtom, () => now)
+  // A graph made after all, by an answered question or by hand, takes its message away.
+  const { failed } = await read($, buildAtom)
+  if (failed && now[failed]) await update($, buildAtom, () => NO_BUILD)
+}
+
+/** The folder and session buttons: run that /graphify command in this chat. One at a time. */
+async function startBuild($: EngineInterface, kind: BuildKind) {
+  let claimed = false
+  // Claimed in one write, so a second press while the first is starting cannot start another.
+  await update($, buildAtom, cur => {
+    claimed = !cur.kind
+    return claimed ? { ...NO_BUILD, kind } : cur
+  })
+  if (!claimed) {
+    $.ui.toast(`Already creating the ${(await read($, buildAtom)).kind} graph.`)
+    return
+  }
+  // Not awaited: the command waits for the chat to be idle, and a press must not.
+  void $.command.run({ command: 'graphify', args: kind }).catch(async err => {
+    await logError($, 'build', err)
+    await update($, buildAtom, () => ({ ...NO_BUILD, failed: kind, error: `Could not run /graphify ${kind}: ${err instanceof Error ? err.message : String(err)}` }))
+  })
+}
+
+/**
+ * The chat is idle: the box shows the new graph once there is one. With none, the build ends only after its
+ * command's turn did and no agent it may have started still runs; until then it stays "creating".
+ */
+async function finishBuild($: EngineInterface, turnEnded: boolean) {
+  const build = await read($, buildAtom)
+  if (!build.kind) return
+  const built = await isBuilt($, build.kind)
+  if (!built) {
+    if (!build.ran || !(turnEnded || build.ended)) return
+    if ((await $.agent.list()).some(a => a.status === 'running')) {
+      if (!build.ended) await update($, buildAtom, cur => ({ ...cur, ended: true }))
+      return
+    }
+    const error = `/graphify ${build.kind} has made no graph yet. Claude may be waiting for your answer.`
+    await update($, buildAtom, () => ({ ...NO_BUILD, failed: build.kind, error }))
+    return
+  }
+  // The box turns to what was just built.
+  const dir = build.kind === 'session' ? await buildDir($, build.kind) : ''
+  await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
+  await update($, graphAtom, () => NO_GRAPH)
+  await update($, buildAtom, () => NO_BUILD)
+  await readGraphFile($)
 }
 
 /** A file's text. Above the engine's 4 MB a read, it is taken in pieces and joined before decoding. */
@@ -601,7 +652,7 @@ async function readWhole($: EngineInterface, path: string, size: number) {
 /** Taller and Shorter: kept for every chat. Never shorter than the smallest box. */
 async function resizeGraph($: EngineInterface, way: 1 | -1) {
   const own = graphHeight((await read($, graphAtom)).top.length)
-  const tall = Math.max(GRAPH_H - own, (await read($, graphTallAtom)) + way * TALL_STEP)
+  const tall = Math.min(TALL_MOST - own, Math.max(GRAPH_H - own, (await read($, graphTallAtom)) + way * TALL_STEP))
   await update($, graphTallAtom, () => tall)
   try {
     await $.store.set('graphTall', tall)
@@ -625,6 +676,7 @@ let readingGraph = false
 /** Reads graphify-out/graph.json of the chat's folder, again only when the file changed. */
 async function readGraphFile($: EngineInterface) {
   try {
+    await readBuilt($)
     const hasHtml = Boolean(await $.fs.exists(await graphHtmlPath($)))
     if ((await read($, graphHtmlAtom)) !== hasHtml) await update($, graphHtmlAtom, () => hasHtml)
     const path = `${await graphOut($)}/graph.json`
@@ -1171,6 +1223,8 @@ export const register: Register = on => {
     }
     await readSwitch($)
     await keepOpen($)
+    // A command queued before the chat was opened again is gone with it.
+    if (e.source === 'startup' || e.source === 'resume' || e.source === 'clear') await update($, buildAtom, () => NO_BUILD)
     if (!switchTimer)
       switchTimer = $.clock.every(3000, () => {
         void readSwitch($)
@@ -1178,6 +1232,7 @@ export const register: Register = on => {
         if (!off) void readHooks($)
         // Live: a graph rebuilt outside this chat shows up too. Only a changed file is read.
         if (!off) void readGraphFile($)
+        if (!off) void read($, inv).then(async () => ((await read($, liveAtom)).working ? undefined : finishBuild($, false))).catch(err => logError($, 'build', err))
       })
     void seed($)
       .then(() => readPlan($))
@@ -1222,6 +1277,15 @@ export const register: Register = on => {
     return ran
   }).catch(($, e, next) => next(e))
 
+  // The engine submits a command's prompt once it runs: from here the next turn to end is the build's.
+  on('prompt.submit', async ($, e, next) => {
+    if (e.command?.name === 'graphify') {
+      const kind = e.command.args.trim().split(/\s+/)[0]
+      await update($, buildAtom, cur => (cur.kind && cur.kind === kind ? { ...cur, ran: true, ended: false } : cur))
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   // What is happening right now, for the card at the top.
   on('turn.start', async ($, e, next) => {
     if (!off) {
@@ -1244,6 +1308,7 @@ export const register: Register = on => {
         await setLive($, () => IDLE)
         await petTurnDone($, e.reason === 'answer')
         await readAgents($)
+        await finishBuild($, true).catch(err => logError($, 'build', err))
         await readGraphFile($)
         await readTitle($)
       } else {
@@ -1357,6 +1422,12 @@ export const register: Register = on => {
     return { element: e.element }
   })
 
+  for (const kind of ['folder', 'session'] as const) {
+    on('ui.press', { plugin: 'live-inventory', element: `graph-${kind}` }, async ($, e) => {
+      await startBuild($, kind)
+      return { element: e.element }
+    })
+  }
   on('ui.press', { plugin: 'live-inventory', element: 'graph-open' }, async ($, e) => {
     await openGraphHtml($)
     return { element: e.element }
@@ -1434,10 +1505,10 @@ export const register: Register = on => {
 
       // Every box has the same title row: icon and title, then the fold arrow and the count at the far right.
       // In the app the row is one drawing that spans the box, lit or not, with the arrow laid over it.
-      const header = (key: SectionId, title: string, right: string, isOpen: boolean, cols: number, extra?: unknown) => {
+      const header = (key: SectionId, title: string, right: string, isOpen: boolean, cols: number, extra?: unknown, extraCols = EXTRA_COLS) => {
         const isLit = lit(key)
         // A button after the count takes its columns from the strip.
-        const stripW = Math.floor((extra ? cols - EXTRA_COLS : cols) * COL_PX)
+        const stripW = Math.floor((extra ? cols - extraCols : cols) * COL_PX)
         const pad = !Svg || wideFold(key, title, right, stripW) ? FOLD_PAD : ''
         // The to-do and Graphify boxes are always open, so they have no arrow.
         const fold = NO_FOLD.has(key) ? null : (
@@ -1485,11 +1556,11 @@ export const register: Register = on => {
         </Button>
       )
       const empty = (key: string, text: string) => <Text key={key} dimColor>{text}</Text>
-      const section = (key: SectionId, title: string, right: string, body: unknown, cols = width, extra?: unknown) => {
+      const section = (key: SectionId, title: string, right: string, body: unknown, cols = width, extra?: unknown, extraCols?: number) => {
         const isOpen = NO_FOLD.has(key) || !folded.includes(key)
         return (
           <Box key={key} flexDirection="column" borderStyle="round" borderColor={SECTION_COLOR[key]} paddingX={1} width={cols} flexShrink={0}>
-            {header(key, title, right, isOpen, cols - 4, extra)}
+            {header(key, title, right, isOpen, cols - 4, extra, extraCols)}
             {isOpen ? (
               <Box key="body" flexDirection="column" paddingLeft={1} width={cols - 4} flexShrink={0}>
                 {body as never}
@@ -1758,6 +1829,8 @@ export const register: Register = on => {
       const tree = treeOf(team)
       const boxPx = Math.min(560, inner * 7)
       const graphPx = Math.min(840, inner * 7)
+      // The app's box is this much wider than its columns; the title row reaches it, and the graph is centred in it too.
+      const graphShift = stripReach(Math.floor((width - 4) * COL_PX), 'graph')
       // Each agent line ends in an Open button for Helper Desk, held at the right edge of the box.
       const treePx = Math.min(boxPx, Math.max(220, Math.floor(inner * COL_PX) - OPEN_PX))
       const openButton = (i: number) => (
@@ -1808,7 +1881,7 @@ export const register: Register = on => {
 
       const graph = await read($, graphAtom)
       const graphDir = await read($, graphDirAtom)
-      const graphTall = graphHeight(graph.top.length, await read($, graphTallAtom))
+      const graphTall = Math.min(TALL_MOST, graphHeight(graph.top.length, await read($, graphTallAtom)))
       const showGraph = await read($, graphBoxAtom)
       const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
       const sourceLine = await graphSource($, graph.mtime > 0)
@@ -1820,11 +1893,7 @@ export const register: Register = on => {
             [
             // Across the box's whole inside, past the body's indent, so it sits in the middle.
             <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4} marginLeft={-1} flexShrink={0}>
-              <Svg {...spin('graph', graphSvg(graph, graphPx, graphTall), clockNow)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={graphTall} />
-            </Box>,
-            <Box key="size" flexDirection="row" justifyContent="center" gap={1} width={width - 4} marginLeft={-1} flexShrink={0}>
-              {titleButton('graph-taller', 'Taller')}
-              {graphTall > GRAPH_H ? titleButton('graph-shorter', 'Shorter') : null}
+              <Svg {...spin('graph', shifted(graphSvg(graph, graphPx, graphTall), graphShift), clockNow, true)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx + graphShift} height={graphTall} />
             </Box>,
             ]
           ) : (
@@ -1833,9 +1902,41 @@ export const register: Register = on => {
         ) : (
           empty('nog', graphDir ? `No graph in ${graphDir}/graphify-out yet.` : 'No graph for this folder yet. Run /graphify . to build one.')
         ),
-        <Text key="source" dimColor>{sourceLine}</Text>,
+        sourceLine ? <Text key="source" dimColor>{sourceLine}</Text> : null,
         asked ? <Text key="asked" dimColor>{`Graphify asked ${plural(asked, 'time')} in this chat`}</Text> : null,
       ]
+
+      const build = await read($, buildAtom)
+      // Open once there is a graph.html; Hide while no graph is built. Never both.
+      const last = (await read($, graphHtmlAtom)) ? 'Open' : graph.mtime ? '' : 'Hide'
+      const built = await read($, builtAtom)
+      const kinds = BUILD_KINDS.filter(kind => build.kind === kind || !built[kind])
+      const labels = [...kinds.map(kind => (build.kind === kind ? 'creating' : kind)), ...(last ? [last] : [])]
+      const buttonCols = labels.reduce((sum, label) => sum + label.length + 5, 0)
+      const graphCount = graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : ''
+      // The title row keeps its name and whole count beside the buttons, or they go on the row under it.
+      const inTitle = Math.floor((width - 4 - buttonCols) * COL_PX) >= 82 + (8 + graphCount.length) * 8.5
+      const buttons = (
+        <Box key="buttons" flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+          {kinds.map((kind, i) => titleButton(`graph-${kind}`, labels[i]!))}
+          {last === 'Open' ? titleButton('graph-open', 'Open') : last === 'Hide' ? titleButton('graph-hide', 'Hide') : null}
+        </Box>
+      )
+      const buttonRow = (
+        <Box key="build" flexDirection="row" justifyContent="flex-end" width={width - 5} flexShrink={0}>
+          {buttons}
+        </Box>
+      )
+      if (build.kind) graphBody.push(<Text key="creating" dimColor>{`Creating the ${build.kind} graph…`}</Text>)
+      if (build.error) graphBody.push(<Text key="failed" color={CLAY}>{build.error}</Text>)
+      // Taller and Shorter sit at the bottom right of the box, under everything else in it.
+      if (Svg && graph.mtime && !graph.tooBig && graph.layout === LAYOUT)
+        graphBody.push(
+          <Box key="size" flexDirection="row" justifyContent="flex-end" gap={1} width={width - 5} flexShrink={0}>
+            {graphTall < TALL_MOST ? titleButton('graph-taller', 'Taller') : null}
+            {graphTall > GRAPH_H ? titleButton('graph-shorter', 'Shorter') : null}
+          </Box>,
+        )
 
       // The card beside the to-do list: what is happening now, and a counter per box.
       const working = live.working || live.running.length > 0
@@ -1909,9 +2010,7 @@ export const register: Register = on => {
           {section('skills', 'Skills', String(skills.length), skillBody)}
           {section('commands', 'Commands', String(commands.length), commandBody)}
           {section('hooks', 'Hooks', String(hooks.length), hookBody)}
-          {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody, width,
-            // Open once there is a graph.html; Hide while no graph is built. Never both.
-            (await read($, graphHtmlAtom)) ? titleButton('graph-open', 'Open') : graph.mtime ? undefined : titleButton('graph-hide', 'Hide'))}
+          {showGraph && section('graph', 'Graphify', graphCount, inTitle || !labels.length ? graphBody : [buttonRow, ...graphBody], width, inTitle && labels.length ? buttons : undefined, buttonCols)}
         </Box>
       )
     }

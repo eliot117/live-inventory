@@ -139,6 +139,10 @@ declare module 'claude-code' {
       team: Team
       /** The folder's Graphify graph, cut down for the box. */
       graph: GraphView
+      /** The graph being built by a button, or what stopped the last one. */
+      graphRun: GraphBuild
+      /** Which of the two buttons' graphs exist. */
+      graphBuilt: { folder: boolean; session: boolean }
       /** Whether the Graphify box shows; /graphify-box turns it off and on. */
       graphBox: boolean
       /** Whether the folder has a graphify-out/graph.html to open. */
@@ -154,6 +158,12 @@ declare module 'claude-code' {
     }
   }
 }
+
+/** Which button built, or is building, a graph. */
+export type BuildKind = 'folder' | 'session'
+
+/** One build: `kind` is empty when none runs, `ran` once its command's prompt went in, `ended` once that turn did. */
+export type GraphBuild = { kind: BuildKind | ''; ran: boolean; ended: boolean; error: string; failed: BuildKind | '' }
 
 /** Hook firings by event, and how far into the transcript they are read. */
 export type Hooks = {

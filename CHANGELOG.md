@@ -2,6 +2,20 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.27.0] - 2026-12-24
+### Added
+- **folder** and **session** buttons on the Graphify box run `/graphify folder` and `/graphify session` in the chat. The button reads **creating** until it ends; a button whose graph is already built is not shown.
+
+### Changed
+- **Open** shows `graph.html` in your browser again: the app's Browser pane gives a local file no web access, so the graph could not draw there.
+- **Taller** and **Shorter** sit at the bottom right of the box, up to a greatest height.
+- Lights on the graph's links move much faster, and with five or more communities the groups are drawn closer together.
+- A graph you picked with `/graphify-box path` no longer has a "Chosen graph" line.
+
+### Fixed
+- The graph preview no longer blinks off and on each time the pane redraws.
+- The graph sits in the middle of the Graphify box in the app, and the node and link count stands a little further right.
+
 ## [0.26.2] - 2026-12-24
 ### Added
 - The Graphify box says which graph it shows, or where it looked and found none.
