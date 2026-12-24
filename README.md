@@ -59,7 +59,7 @@ The boxes, top to bottom:
 - **Hooks**: the hook events that fired in this chat, each with how many times, read from the chat's transcript. A hook that leaves no record there (it prints nothing), or that fires inside a subagent, is not counted.
 - **Graphify**: a summary of `graphify-out/graph.json` when the project has one (see Requirements).
 
-The pane opens on its own in every chat. Type `/inventory` to open it yourself. Type `/graphify-box` to hide the Graphify box and its counter on the live card, and again to bring it back (it shows by default). When the project has a `graphify-out/graph.html`, **Open** on the Graphify box opens that interactive graph in your browser (the graph page loads its drawing library from the internet). In a terminal, Claude Code shows a pane that opens by itself only when the window is at least 144 columns wide, so in a narrower terminal use `/inventory`.
+The pane opens on its own in every chat. Type `/inventory` to open it yourself. Type `/graphify-box` to hide the Graphify box and its counter on the live card, and again to bring it back (it shows by default). While no graph is built, **Hide** on the Graphify box hides it. Once the project has a `graphify-out/graph.html`, **Open** on the Graphify box opens that interactive graph in your browser (the graph page loads its drawing library from the internet). In a terminal, Claude Code shows a pane that opens by itself only when the window is at least 144 columns wide, so in a narrower terminal use `/inventory`.
 
 ## Clawd, the pixel pet
 

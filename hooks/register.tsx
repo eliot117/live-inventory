@@ -1205,6 +1205,11 @@ export const register: Register = on => {
     return { element: e.element }
   })
 
+  on('ui.press', { plugin: 'live-inventory', element: 'graph-hide' }, async ($, e) => {
+    await setGraphBox($, false)
+    $.ui.toast('Graphify box hidden. Type /graphify-box to bring it back.')
+    return { element: e.element }
+  })
   on('ui.press', { plugin: 'live-inventory', element: 'graph-open' }, async ($, e) => {
     await openGraphHtml($)
     return { element: e.element }
@@ -1325,6 +1330,14 @@ export const register: Register = on => {
       )
     }
     const EXTRA_COLS = 7
+    // A plain button around its own box has no frame or fill; the grey shows only under the pointer.
+    const titleButton = (key: string, label: string) => (
+      <Button key={key} label={label} plain onPress={() => undefined}>
+        <Box key={`${key}-fill`} paddingX={1} hover={{ backgroundColor: 'userMessageBackground' }}>
+          <Text bold color={SECTION_COLOR.graph}>{label}</Text>
+        </Box>
+      </Button>
+    )
     const empty = (key: string, text: string) => <Text key={key} dimColor>{text}</Text>
     const section = (key: SectionId, title: string, right: string, body: unknown, cols = width, extra?: unknown) => {
       const isOpen = NO_FOLD.has(key) || !folded.includes(key)
@@ -1737,14 +1750,8 @@ export const register: Register = on => {
         {section('commands', 'Commands', String(commands.length), commandBody)}
         {section('hooks', 'Hooks', String(hooks.length), hookBody)}
         {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody, width,
-          (await read($, graphHtmlAtom)) ? (
-            // A plain button around its own box has no frame or fill; the grey shows only under the pointer.
-            <Button key="graph-open" label="Open" plain onPress={() => undefined}>
-              <Box key="graph-open-fill" paddingX={1} hover={{ backgroundColor: 'userMessageBackground' }}>
-                <Text bold color={SECTION_COLOR.graph}>Open</Text>
-              </Box>
-            </Button>
-          ) : undefined)}
+          // Open once there is a graph.html; Hide while no graph is built. Never both.
+          (await read($, graphHtmlAtom)) ? titleButton('graph-open', 'Open') : graph.mtime ? undefined : titleButton('graph-hide', 'Hide'))}
       </Box>
     )
   })

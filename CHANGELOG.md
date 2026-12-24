@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.21.0] - 2026-12-24
+### Added
+- While no graph is built, a **Hide** button on the Graphify box stands where **Open** does and hides the box, the same as `/graphify-box`.
+
 ## [0.20.1] - 2026-12-24
 ### Changed
 - **Open** on the Graphify box is plain green text the size of the links count, with no icon or frame; it fills light grey under the pointer.
