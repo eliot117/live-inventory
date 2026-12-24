@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.22.2] - 2026-12-24
+### Removed
+- The "Graph from …" line in the Graphify box. `/graphify-box path` still tells you which graph the chat shows.
+
 ## [0.22.1] - 2026-12-24
 ### Changed
 - The nodes and links count on the Graphify box sits a little further right, and the graph is centred in the box.

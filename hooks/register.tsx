@@ -1697,7 +1697,6 @@ export const register: Register = on => {
     const showGraph = await read($, graphBoxAtom)
     const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
     const graphBody = [
-      graphDir && graph.mtime ? <Text key="from" dimColor wrap="truncate-start">{`Graph from ${graphDir}`}</Text> : null,
       graph.tooBig ? (
         empty('big', 'The graph for this folder is too large to draw here (over 4 MB).')
       ) : graph.mtime ? (

@@ -307,7 +307,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     expect(await box('path "graph-a/graphify-out"'), 'set').toMatch(/vault\/graph-a\/graphify-out\.$/)
     await clock.settle()
-    expect(await ui.find({ text: /Graph from .*graph-a/ }), 'shows where from').toBeDefined()
+    expect(await ui.find({ text: /Graph from/ }), 'no source line in the box').toBeUndefined()
     await ui.press({ key: 'graph-open' })
     expect(runs.flat().some(a => /graph-a[\\/]graphify-out[\\/]graph\.html$/.test(a)), 'opens that graph').toBe(true)
     expect(files[SW], 'nothing shared with other chats').toBeUndefined()
@@ -320,7 +320,6 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     expect(await box('path clear'), 'cleared').toMatch(/own folder/)
     await clock.settle()
-    expect(await ui.find({ text: /Graph from/ }), 'default again').toBeUndefined()
     expect(await ui.find({ text: /No graph/ }), 'own graph back').toBeUndefined()
   })
 
