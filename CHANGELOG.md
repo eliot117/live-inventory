@@ -2,6 +2,11 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.25.0] - 2026-12-24
+### Changed
+- Community titles are off the graph preview unless at most one community is in the middle and a title has clear room, covering no node or link.
+- Pointing at a node shows its community on a second line, in its colour.
+
 ## [0.24.0] - 2026-12-24
 ### Added
 - Taller and Shorter under the graph preview. The height is kept for every chat.

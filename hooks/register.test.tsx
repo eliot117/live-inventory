@@ -620,7 +620,7 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect([view.nodes, view.links, view.top.length], 'all counted, all drawn').toEqual([400, 399, 400])
   const svg = graphSvg(view, 400)
   expect(svg, 'no line of small print under the drawing').not.toContain('most connected')
-  expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · Zero club · \d+ links/)
+  expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · \d+ links<\/tspan><tspan [^>]*fill="#\w+">Zero club</)
   expect(svg).toContain('.n:hover text{opacity:1}')
   expect(svg, 'lights travel along the links').toContain('<animate attributeName="stroke-dashoffset"')
   expect(svg.length, 'inside the Svg limit').toBeLessThan(131072)
@@ -638,7 +638,7 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect(readGraph('{"nodes": [', 1), 'broken file').toBeNull()
 })
 
-test('a graph of many communities draws all of them and titles the largest ten, each in its own colour, with names in clear space', () => {
+test('a graph of many communities draws all of them and names them on hover', () => {
   // Forty communities of eight; the first ten have twice the links.
   const nodes = Array.from({ length: 320 }, (_, i) => ({ id: `n${i}`, label: `node ${i}`, community: Math.floor(i / 8) }))
   const links = nodes.flatMap((n, i) => {
@@ -652,19 +652,16 @@ test('a graph of many communities draws all of them and titles the largest ten, 
   expect(svg).not.toContain('of 320 nodes')
   const dots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="(#\w+)"/g)]
   expect(new Set(dots.map(d => d[4])).size, 'no colour twice').toBe(10)
-  const names = [...svg.matchAll(/<text class="name" x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]*)</g)].map(m => {
-    const wide = m[3]!.length * 5.6 + 4
-    return { left: Number(m[1]) - wide / 2, right: Number(m[1]) + wide / 2, top: Number(m[2]) - 9.5, bottom: Number(m[2]) + 2.5 }
-  })
-  expect(names.length, 'a title for every community').toBe(10)
-  for (const box of names) {
-    const hit = dots.filter(d => {
-      const [x, y, r] = [Number(d[1]), Number(d[2]), Number(d[3])]
-      return Math.hypot(x - Math.max(box.left, Math.min(x, box.right)), y - Math.max(box.top, Math.min(y, box.bottom))) < r - 0.2
-    })
-    expect(hit.length, 'no name on a dot').toBe(0)
-    expect(names.filter(o => o !== box && o.left < box.right && o.right > box.left && o.top < box.bottom && o.bottom > box.top).length, 'no name on a name').toBe(0)
-  }
+  expect(svg, 'many communities in the middle: no title stands on the picture').not.toContain('class="name"')
+  expect(svg, 'a community is named on hover, in its colour').toMatch(/<tspan x="[\d.]+" dy="13" fill="#\w+">community \d+</)
+  expect(svg.length).toBeLessThan(131072)
+})
+
+test('a small graph with clear room still titles its communities', () => {
+  const nodes = Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, community: i < 6 ? 0 : 1 }))
+  const links = nodes.flatMap((n, i) => (i % 6 ? [{ source: n.id, target: `n${i - (i % 6)}` }] : []))
+  const svg = graphSvg(readGraph(JSON.stringify({ nodes, links }), 1, { '0': 'Left club', '1': 'Right club' })!, 532)
+  expect(svg.match(/<text class="name"/g)?.length).toBe(2)
 })
 
 test('the pet is stretched down by one scale for the whole sprite', () => {

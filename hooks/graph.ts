@@ -415,7 +415,7 @@ function titlesFor(view: GraphView, spots: Spot[], w: number, h: number, twice =
           }
           // Links are counted last, only for a place that could still win.
           if (best && cost >= best.cost) continue
-          const total = cost + crossings(close, x, y, x + wide, y + TITLE) * 3
+          const total = cost + crossings(close, x, y, x + wide, y + TITLE) * 400
           if (!best || total < best.cost) best = { x, y, cost: total, beside: shadow < SHADOW ? under : undefined }
         }
       if (best && best.cost < 1000) break
@@ -509,6 +509,21 @@ function trails(spots: Spot[], edges: Array<[number, number]>, oneWay: boolean):
   return d
 }
 
+/** The titles that cover no dot, cross no link and stand right by their own community. */
+function clearOnly(view: GraphView, spots: Spot[], titles: Title[]): Title[] {
+  const lines = view.edges.map(([a, b]) => [spots[a]!.x, spots[a]!.y, spots[b]!.x, spots[b]!.y] as const)
+  return titles.filter(o => {
+    let own = Infinity
+    for (let i = 0; i < spots.length; i += 1) {
+      const p = spots[i]!
+      const gap = Math.hypot(Math.max(o.x - p.x, p.x - o.x - o.wide, 0), Math.max(o.y - p.y, p.y - o.y - TITLE, 0)) - p.r
+      if (gap < 1) return false
+      if (view.top[i]!.group === o.group) own = Math.min(own, gap)
+    }
+    return o.beside === undefined && own <= 36 && !crossings(lines, o.x, o.y, o.x + o.wide, o.y + TITLE)
+  })
+}
+
 /** The whole graph fitted to the box, a title by each large community. Pointing at a node shows its name. */
 export function graphSvg(view: GraphView, width: number, height = graphHeight(view.top.length)): string {
   // The pane is drawn often and the graph seldom changes, so the last drawing is kept.
@@ -560,7 +575,12 @@ function drawGraph(view: GraphView, width: number, height: number): string {
     if (by > 1) for (const p of spots) p[axis] = size / 2 + (p[axis] - size / 2) * by
   }
   apart(spots, w, h)
-  const titles = clearTitles(view, spots, w, h)
+  // Titles stand on the picture only where at most one community is in its middle, and only where one has clear room.
+  const inMiddle = groups.filter(g => {
+    const at = (axis: 'x' | 'y') => g.ids.reduce((sum, i) => sum + spots[i]![axis], 0) / g.ids.length
+    return Math.abs(at('x') - w / 2) < w / 4 && Math.abs(at('y') - h / 2) < h / 4
+  }).length
+  const titles = inMiddle > 1 ? [] : clearOnly(view, spots, clearTitles(view, spots, w, h))
   // One colour per community, the one graphify's page gives it where no larger community has it.
   const hue = new Map<number, string>()
   for (const { group } of [...groups].sort((a, b) => b.ids.length - a.ids.length)) {
@@ -606,62 +626,77 @@ function drawGraph(view: GraphView, width: number, height: number): string {
     })
     .join('')
   const font = 'font-family="-apple-system, Segoe UI, Arial, sans-serif"'
-  let dots = ''
-  if (n <= 600) dots = view.top.map((o, i) => `<circle cx="${spots[i]!.x.toFixed(1)}" cy="${spots[i]!.y.toFixed(1)}" r="${spots[i]!.r.toFixed(1)}" fill="${color(o.group)}"/>`).join('')
+  const order = new Map(groups.map((g, k) => [g.group, k]))
+  const inGroup = groups.map(() => '')
+  if (n <= 600)
+    view.top.forEach((o, i) => {
+      inGroup[order.get(o.group)!] += `<circle cx="${spots[i]!.x.toFixed(1)}" cy="${spots[i]!.y.toFixed(1)}" r="${spots[i]!.r.toFixed(1)}" fill="${color(o.group)}"/>`
+    })
   else {
-    // Many dots: one path for each colour and size, a round-ended stroke of no length for each dot.
-    const alike = new Map<string, { stroke: string; wide: number; d: string; x: number; y: number }>()
+    // Many dots: one path for each community and size, a round-ended stroke of no length for each dot.
+    const alike = new Map<string, { k: number; stroke: string; wide: number; d: string; x: number; y: number }>()
     // In order across the picture, each a short step from the last of its kind.
     for (const i of view.top.map((_, i) => i).sort((a, b) => grid[a]!.x - grid[b]!.x || grid[a]!.y - grid[b]!.y)) {
-      const stroke = color(view.top[i]!.group)
+      const k = order.get(view.top[i]!.group)!
       const wide = Math.max(1, Math.round(spots[i]!.r * 2)) / q
-      const key = `${stroke}${wide}`
+      const key = `${k}|${wide}`
       const held = alike.get(key)
       const { x, y } = grid[i]!
-      if (!held) alike.set(key, { stroke, wide, d: `M${x} ${y}h0`, x, y })
+      if (!held) alike.set(key, { k, stroke: color(view.top[i]!.group), wide, d: `M${x} ${y}h0`, x, y })
       else {
         held.d += `m${x - held.x}${y < held.y ? '' : ' '}${y - held.y}h0`
         held.x = x
         held.y = y
       }
     }
-    dots = [...alike.values()].map(o => `<path d="${o.d}" stroke="${o.stroke}" stroke-width="${o.wide}" stroke-linecap="round"/>`).join('')
+    for (const o of alike.values()) inGroup[o.k] += `<path d="${o.d}" stroke="${o.stroke}" stroke-width="${o.wide}" stroke-linecap="round"/>`
   }
-  // A title that could still be taken for a neighbour's, or sits away from its dots, is tied to the nearest of them.
-  const tie = (o: Title) => {
-    const ends = spots
-      .filter((_, i) => view.top[i]!.group === o.group)
-      .map(p => {
-        const x = Math.max(o.x, Math.min(p.x, o.x + o.wide))
-        const y = Math.max(o.y, Math.min(p.y, o.y + TITLE))
-        return { p, x, y, gap: Math.hypot(p.x - x, p.y - y) }
-      })
-      .sort((a, b) => a.gap - b.gap)[0]!
-    if (ends.gap - ends.p.r < (o.beside === undefined ? 14 : 4)) return ''
-    return `<path d="M${ends.x.toFixed(1)} ${ends.y.toFixed(1)}L${ends.p.x.toFixed(1)} ${ends.p.y.toFixed(1)}" stroke="${color(o.group)}" stroke-width="1" stroke-dasharray="2 2"/>`
-  }
+  const dots = inGroup.map((body, k) => `<g class="c${k}">${body}</g>`).join('')
   const names = titles
     .map(
       o =>
-        tie(o) +
         `<text class="name" x="${(o.x + o.wide / 2).toFixed(1)}" y="${(o.y + 9.5).toFixed(1)}" text-anchor="middle" ${font} font-size="10.5" font-weight="600" fill="${color(o.group)}" stroke="#1f1e1d" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round">${esc(o.text)}</text>`,
     )
     .join('')
-  const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}</style>'
-  const open = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${style}${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}`
+  // A text near the edge is held inside the picture.
+  const held = (x: number, said: string) => {
+    const half = Math.min(w / 2, said.length * 2.9)
+    return Math.min(w - half, Math.max(half, x)).toFixed(1)
+  }
+  const shown = `${font} text-anchor="middle" font-size="11" font-weight="600" stroke="#1f1e1d" stroke-width="3" paint-order="stroke"`
+  // A large graph has too many nodes to name each: pointing at any dot still shows its community's name.
+  const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text,.t{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}.t{font:600 11px -apple-system,Segoe UI,Arial,sans-serif;text-anchor:middle;stroke:#1f1e1d;stroke-width:3px;paint-order:stroke}</style>'
+  const body = `${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}`
+  let rules = ''
+  let titled = ''
+  if (n > 300)
+    for (const [g, k] of groups.map((g, k) => [g, k] as const).sort((a, b) => b[0].ids.length - a[0].ids.length)) {
+      if (g.ids.length < 3) break
+      const said = view.top[g.ids[0]!]!.community
+      const x = g.ids.reduce((sum, i) => sum + spots[i]!.x, 0) / g.ids.length
+      const y = g.ids.reduce((most, i) => Math.min(most, spots[i]!.y), h)
+      const rule = `svg:has(.c${k}:hover) .t${k}{opacity:1}`
+      const text = `<text class="t t${k}" x="${Math.round(Number(held(x, said)))}" y="${Math.round(Math.max(11, y - 6))}" fill="${color(g.group)}">${esc(said)}</text>`
+      // Room is left for the <style> around the rules and for the tags that open and close the picture.
+      if (style.length + body.length + rules.length + titled.length + rule.length + text.length + 200 > SVG_MOST) break
+      rules += rule
+      titled += text
+    }
+  const open = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${style}${rules ? `<style>${rules}</style>` : ''}${body}`
   // Drawn last, so the name shown under the pointer is above everything. A wider unseen ring is easier to point at.
   let hovers = ''
   for (let i = 0; i < n; i += 1) {
     const o = view.top[i]!
     const p = spots[i]!
-    const said = `${o.label} · ${o.community} · ${o.degree} links`
-    const half = Math.min(w / 2, said.length * 2.9)
-    const tx = Math.min(w - half, Math.max(half, p.x))
+    const said = `${o.label} · ${o.degree} links`
+    // Two lines, the node and under it its community in its colour: above the dot, or below it at the top edge.
+    const top = p.y - p.r - 18
+    const y = top < 11 ? p.y + p.r + 13 : top
     const one =
       `<g class="n"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(6, p.r + 2).toFixed(1)}" fill="transparent" stroke="${color(o.group)}"/>` +
-      `<text x="${tx.toFixed(1)}" y="${Math.max(11, p.y - p.r - 5).toFixed(1)}" text-anchor="middle" ${font} font-size="11" font-weight="600" fill="#ffffff" stroke="#1f1e1d" stroke-width="3" paint-order="stroke">${esc(said)}</text></g>`
-    if (open.length + hovers.length + one.length + 6 > SVG_MOST) break
+      `<text y="${y.toFixed(1)}" ${shown} fill="#ffffff"><tspan x="${held(p.x, said)}">${esc(said)}</tspan><tspan x="${held(p.x, o.community)}" dy="13" fill="${color(o.group)}">${esc(o.community)}</tspan></text></g>`
+    if (open.length + hovers.length + one.length + titled.length + 6 > SVG_MOST) break
     hovers += one
   }
-  return `${open}${hovers}</svg>`
+  return `${open}${hovers}${titled}</svg>`
 }
