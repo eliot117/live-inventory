@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.25.1] - 2026-12-24
+### Changed
+- Community titles in the graph preview are a little bigger.
+
 ## [0.25.0] - 2026-12-24
 ### Changed
 - Community titles are off the graph preview unless at most one community is in the middle and a title has clear room, covering no node or link.

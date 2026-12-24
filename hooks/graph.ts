@@ -252,7 +252,7 @@ const PAD_Y = 24
 /** How far one direction may be stretched past the other to use the room. */
 const STRETCH = 1.5
 /** The height of a title's line. */
-const TITLE = 12
+const TITLE = 15
 /** How much a title is held to the outer side of its community. */
 const OUTWARD = 70
 /** How many times, and by how many pixels, two communities are eased apart to clear a title. */
@@ -360,7 +360,7 @@ function titlesFor(view: GraphView, spots: Spot[], w: number, h: number, twice =
     if (old >= 0) placed.splice(old, 1)
     const name = view.top[ids[0]!]!.community
     const text = name.length > 26 ? `${Array.from(name).slice(0, 25).join('')}…` : name
-    const wide = text.length * 5.6 + 4
+    const wide = text.length * 6.7 + 4
     const own = ids.map(i => spots[i]!)
     const mx = own.reduce((sum, p) => sum + p.x, 0) / own.length
     const my = own.reduce((sum, p) => sum + p.y, 0) / own.length
@@ -655,17 +655,17 @@ function drawGraph(view: GraphView, width: number, height: number): string {
   const names = titles
     .map(
       o =>
-        `<text class="name" x="${(o.x + o.wide / 2).toFixed(1)}" y="${(o.y + 9.5).toFixed(1)}" text-anchor="middle" ${font} font-size="10.5" font-weight="600" fill="${color(o.group)}" stroke="#1f1e1d" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round">${esc(o.text)}</text>`,
+        `<text class="name" x="${(o.x + o.wide / 2).toFixed(1)}" y="${(o.y + 11.5).toFixed(1)}" text-anchor="middle" ${font} font-size="13" font-weight="700" fill="${color(o.group)}" stroke="#1f1e1d" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round">${esc(o.text)}</text>`,
     )
     .join('')
   // A text near the edge is held inside the picture.
-  const held = (x: number, said: string) => {
-    const half = Math.min(w / 2, said.length * 2.9)
+  const held = (x: number, said: string, wide = 2.9) => {
+    const half = Math.min(w / 2, said.length * wide)
     return Math.min(w - half, Math.max(half, x)).toFixed(1)
   }
   const shown = `${font} text-anchor="middle" font-size="11" font-weight="600" stroke="#1f1e1d" stroke-width="3" paint-order="stroke"`
   // A large graph has too many nodes to name each: pointing at any dot still shows its community's name.
-  const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text,.t{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}.t{font:600 11px -apple-system,Segoe UI,Arial,sans-serif;text-anchor:middle;stroke:#1f1e1d;stroke-width:3px;paint-order:stroke}</style>'
+  const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text,.t{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}.t{font:700 13.5px -apple-system,Segoe UI,Arial,sans-serif;text-anchor:middle;stroke:#1f1e1d;stroke-width:3px;paint-order:stroke}</style>'
   const body = `${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}`
   let rules = ''
   let titled = ''
@@ -676,7 +676,7 @@ function drawGraph(view: GraphView, width: number, height: number): string {
       const x = g.ids.reduce((sum, i) => sum + spots[i]!.x, 0) / g.ids.length
       const y = g.ids.reduce((most, i) => Math.min(most, spots[i]!.y), h)
       const rule = `svg:has(.c${k}:hover) .t${k}{opacity:1}`
-      const text = `<text class="t t${k}" x="${Math.round(Number(held(x, said)))}" y="${Math.round(Math.max(11, y - 6))}" fill="${color(g.group)}">${esc(said)}</text>`
+      const text = `<text class="t t${k}" x="${Math.round(Number(held(x, said, 3.5)))}" y="${Math.round(Math.max(11, y - 6))}" fill="${color(g.group)}">${esc(said)}</text>`
       // Room is left for the <style> around the rules and for the tags that open and close the picture.
       if (style.length + body.length + rules.length + titled.length + rule.length + text.length + 200 > SVG_MOST) break
       rules += rule
@@ -690,11 +690,11 @@ function drawGraph(view: GraphView, width: number, height: number): string {
     const p = spots[i]!
     const said = `${o.label} · ${o.degree} links`
     // Two lines, the node and under it its community in its colour: above the dot, or below it at the top edge.
-    const top = p.y - p.r - 18
-    const y = top < 11 ? p.y + p.r + 13 : top
+    const top = p.y - p.r - 21
+    const y = top < 11 ? p.y + p.r + 14 : top
     const one =
       `<g class="n"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(6, p.r + 2).toFixed(1)}" fill="transparent" stroke="${color(o.group)}"/>` +
-      `<text y="${y.toFixed(1)}" ${shown} fill="#ffffff"><tspan x="${held(p.x, said)}">${esc(said)}</tspan><tspan x="${held(p.x, o.community)}" dy="13" fill="${color(o.group)}">${esc(o.community)}</tspan></text></g>`
+      `<text y="${y.toFixed(1)}" ${shown} fill="#ffffff"><tspan x="${held(p.x, said)}">${esc(said)}</tspan><tspan x="${held(p.x, o.community, 3.5)}" dy="16" font-size="13.5" font-weight="700" fill="${color(o.group)}">${esc(o.community)}</tspan></text></g>`
     if (open.length + hovers.length + one.length + titled.length + 6 > SVG_MOST) break
     hovers += one
   }

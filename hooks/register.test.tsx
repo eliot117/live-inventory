@@ -653,7 +653,7 @@ test('a graph of many communities draws all of them and names them on hover', ()
   const dots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="(#\w+)"/g)]
   expect(new Set(dots.map(d => d[4])).size, 'no colour twice').toBe(10)
   expect(svg, 'many communities in the middle: no title stands on the picture').not.toContain('class="name"')
-  expect(svg, 'a community is named on hover, in its colour').toMatch(/<tspan x="[\d.]+" dy="13" fill="#\w+">community \d+</)
+  expect(svg, 'a community is named on hover, in its colour').toMatch(/<tspan x="[\d.]+" dy="16" [^>]*fill="#\w+">community \d+</)
   expect(svg.length).toBeLessThan(131072)
 })
 
