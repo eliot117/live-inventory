@@ -2,6 +2,13 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.23.3] - 2026-12-24
+### Changed
+- The graph preview has a title for each coloured community, in its colour, placed off the nodes and across as few links as possible. These replace the node names.
+
+### Removed
+- The line under the graph saying how many nodes are drawn.
+
 ## [0.23.2] - 2026-12-24
 ### Changed
 - A large graph's preview draws up to 150 nodes from its 10 most linked communities, each in its own colour, instead of the best connected nodes of dozens.

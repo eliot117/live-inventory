@@ -619,7 +619,7 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   const view = readGraph(text, 1, { '0': 'Zero club' })!
   expect([view.nodes, view.links, view.top.length], 'all counted, the best drawn').toEqual([400, 399, 150])
   const svg = graphSvg(view, 400)
-  expect(svg, 'says what is shown').toContain('150 most connected of 400 nodes')
+  expect(svg, 'no line of small print under the drawing').not.toContain('most connected')
   expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · Zero club · \d+ links/)
   expect(svg).toContain('.n:hover text{opacity:1}')
   expect(svg, 'still, when there are many links').not.toContain('<animate')
@@ -650,14 +650,14 @@ test('a graph of many communities draws the most linked ten, each in its own col
   expect([view.picked, new Set(view.top.map(n => n.group)).size]).toEqual([10, 10])
   expect(view.top.every(n => n.group < 10), 'the most linked ones').toBe(true)
   const svg = graphSvg(view, 532)
-  expect(svg).toContain(`${view.top.length} of 320 nodes, from the 10 most linked groups`)
+  expect(svg).not.toContain('of 320 nodes')
   const dots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="(#\w+)"/g)]
   expect(new Set(dots.map(d => d[4])).size, 'no colour twice').toBe(10)
   const names = [...svg.matchAll(/<text class="name" x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]*)</g)].map(m => {
-    const wide = m[3]!.length * 5.8 + 4
-    return { left: Number(m[1]) - wide / 2, right: Number(m[1]) + wide / 2, top: Number(m[2]) - 10, bottom: Number(m[2]) + 2 }
+    const wide = m[3]!.length * 5.6 + 4
+    return { left: Number(m[1]) - wide / 2, right: Number(m[1]) + wide / 2, top: Number(m[2]) - 9.5, bottom: Number(m[2]) + 2.5 }
   })
-  expect(names.length, 'a few names').toBeGreaterThan(0)
+  expect(names.length, 'a title for every community').toBe(10)
   for (const box of names) {
     const hit = dots.filter(d => {
       const [x, y, r] = [Number(d[1]), Number(d[2]), Number(d[3])]
