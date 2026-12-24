@@ -105,9 +105,10 @@ const iconAt = (id: SectionId | ItemKind, x: number, y: number, size: number, co
     ? critterAt(x, y, size, color)
     : `<g transform="translate(${x} ${y}) scale(${size / 24})${id === 'plugins' ? ' rotate(45 12 12)' : ''}">${line(PATHS[id], color, width)}</g>`
 
-/** One lap or sweep takes this long, everywhere. */
+/** One sweep of a ring takes this long. */
 const BEAT = '0.7s'
-export const LAP_MS = 700
+/** One lap of the border round a box in use: slower than the rings. */
+export const LAP_MS = 1550
 
 /** A ring with a bright arc that goes round and round: this thing is in use. */
 export const orbit = (cx: number, cy: number, r: number, color: string) => {
@@ -121,7 +122,7 @@ export const orbit = (cx: number, cy: number, r: number, color: string) => {
 /** The same lap round a rounded box: a lit stretch of its border travelling one way. */
 const lap = (x: number, y: number, w: number, h: number, rx: number, color: string) =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="30 70">` +
-  `<animate attributeName="stroke-dashoffset" from="100" to="0" dur="${BEAT}" repeatCount="indefinite"/></rect>`
+  `<animate attributeName="stroke-dashoffset" from="100" to="0" dur="${LAP_MS / 1000}s" repeatCount="indefinite"/></rect>`
 
 /** The coloured tile on a box header. A ring turns round it while that box is in use. */
 export function sectionIcon(id: SectionId, live: boolean): string {

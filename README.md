@@ -61,7 +61,7 @@ The boxes, top to bottom:
 
 The **folder** and **session** buttons on the Graphify box run `/graphify folder` (a graph of the chat's folder) and `/graphify session` (of this chat, its parent and earlier chats, and their nested sessions) in the chat, as if you had typed them, so they spend your tokens. The button reads **creating** until it ends, one at a time, and a button whose graph is already built is not shown. The two commands follow the "For /graphify folder" and "For /graphify session" sections of your graphify skill; the skill that `graphify install` adds may not have them, the session one above all.
 
-The pane opens on its own in every chat. Type `/inventory` to open it yourself. Type `/graphify-box` to hide the Graphify box and its counter on the live card, and again to bring it back (it shows by default). To show a graph built in another folder, for this chat only, type `/graphify-box path <folder>` (the folder that holds `graphify-out/`); `/graphify-box path session` is short for the `graphify-session` folder, `/graphify-box path` shows the choice and `/graphify-box path clear` goes back. A folder with no graph of its own shows the one in `graphify-session/graphify-out`, if there is one. Unless you picked one, a line of the box says which graph it shows, or where it looked. While no graph is built, **Hide** on the Graphify box hides it. Once the project has a `graphify-out/graph.html`, **Open** on the Graphify box opens that interactive graph in your browser. The graph page loads its drawing library from the internet. In a terminal, Claude Code shows a pane that opens by itself only when the window is at least 144 columns wide, so in a narrower terminal use `/inventory`.
+The pane opens on its own in every chat. Type `/inventory` to open it yourself. Type `/graphify-box` to hide the Graphify box and its counter on the live card, and again to bring it back (it shows by default). To show a graph built in another folder, for this chat only, type `/graphify-box path <folder>` (the folder that holds `graphify-out/`); `/graphify-box path session` is short for the `graphify-session` folder, `/graphify-box path` shows the choice and `/graphify-box path clear` goes back. A folder with no graph of its own shows the one in `graphify-session/graphify-out`, if there is one and no other chat family built it. A session graph is shared by a chat's family: where your graphify skill lists the chat in `~/.claude/graphify-sessions.json`, or lists a chat it came from (its parent, or one further up), the box shows that graph first, whatever folder the chat runs in, and picks up each rebuild. The graphify skill that `graphify install` adds may not write that file. Unless you picked one, a line of the box says which graph it shows, or where it looked. A short message at the top right says when a button's graph is built, when the box starts showing a different graph, and when a graph is too large to draw or had to be trimmed. While no graph is built, **Hide** on the Graphify box hides it. Once the project has a `graphify-out/graph.html`, **Open** on the Graphify box opens that interactive graph in your browser. The graph page loads its drawing library from the internet. In a terminal, Claude Code shows a pane that opens by itself only when the window is at least 144 columns wide, so in a narrower terminal use `/inventory`.
 
 ## Clawd, the pixel pet
 
@@ -116,10 +116,11 @@ Then run `/reload-plugins` in Claude Code.
 
 The mod makes no network calls. It reads:
 
-- the chat's transcript under `~/.claude/projects/`
+- the chat's transcript under `~/.claude/projects/`, and the start of the transcripts of the chats it came from
 - `~/.claude/plugins/installed_plugins.json`
 - Helper Desk's plan file in `~/.claude/mods-state/`
-- `graphify-out/graph.json` in the project folder, in its `graphify-session` folder, or in the folder you chose
+- `graphify-out/graph.json` in the project folder, in its `graphify-session` folder, in the folder you chose, or in the family's session graph folder
+- `~/.claude/graphify-sessions.json`
 - `~/.claude/mods/switches.json`
 
 It writes only these:

@@ -2,6 +2,22 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.28.0] - 2026-12-24
+### Added
+- A session graph shows in every chat of its family: the box reads `~/.claude/graphify-sessions.json`, by this chat's id or the ids of the chats it came from. The box says **Session graph (shared)**, the **session** button is not shown, and `/graphify-box path session` means that folder.
+- Messages at the top right when a button's graph is built (with its node and link counts), when the box starts showing a different graph, and when a graph is too large to draw or had to be trimmed.
+
+### Changed
+- The light round a box in use takes 1.55 s a lap instead of 0.7 s. Icon rings keep their speed.
+- The lights along the graph's links are about a quarter slower.
+
+### Fixed
+- **creating** no longer stays when a button's command is answered or dropped before it reaches the chat, and the box says why.
+- A build is reported as failed only after two quiet checks in a row, with no agent running, waiting or about to start.
+- A graph that appears after a failed build is shown.
+- A `graphify-session` graph built by another chat family no longer hides the **session** button.
+- A broken `graphify-sessions.json` is logged once, not every 3 seconds.
+
 ## [0.27.0] - 2026-12-24
 ### Added
 - **folder** and **session** buttons on the Graphify box run `/graphify folder` and `/graphify session` in the chat. The button reads **creating** until it ends; a button whose graph is already built is not shown.

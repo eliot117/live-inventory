@@ -6,7 +6,7 @@ import type { BuildKind, GraphBuild, CallRow, CommandUse, ConnectorRow, FileRow,
 import type { GraphView } from '../types'
 import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
-import { GRAPH_H, graphHeight, LAYOUT, MAX_GRAPH_BYTES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
+import { GRAPH_H, graphHeight, LAYOUT, MAX_GRAPH_BYTES, MOST_LINKS, MOST_NODES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
 import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, shifted, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
 import { NEEDS_YOU, isTestCommand, kindOf, petPose, poseExpires, type PetInput } from './pet'
@@ -497,22 +497,155 @@ async function readModel($: EngineInterface, id: string) {
   }
 }
 
-/** The graphify-out this chat shows: in the folder it chose, else in its own. */
+// How much of a transcript is read for the chats this one came from: that record is near its top.
+const HEAD_BYTES = 256 * 1024
+// How many chats up the line are followed.
+const FAMILY_DEPTH = 8
+// Each chat's parents once read, and where another chat's transcript is.
+const parents = new Map<string, { size: number; ids: string[] }>()
+const transcripts = new Map<string, string>()
+
+/**
+ * The chats one chat came from, as the "derived-from" records of its transcript list them.
+ * `growing` is this chat's own, read again while it has no record and gets longer.
+ */
+async function parentIds($: EngineInterface, sid: string, path: string, growing = false): Promise<string[]> {
+  const had = parents.get(sid)
+  if (had && (had.ids.length || !growing)) return had.ids
+  if (!path || !(await $.fs.exists(path))) return []
+  const size = Math.min(HEAD_BYTES, (await $.fs.stat(path)).size)
+  if (had && had.size === size) return had.ids
+  const head = String(size >= HEAD_BYTES ? await $.fs.read(path, { offset: 0, length: HEAD_BYTES }) : await $.fs.read(path))
+  let ids: string[] = []
+  for (const line of head.split('\n')) {
+    if (!line.startsWith('{"type":"derived-from"')) continue
+    try {
+      const sessions = (JSON.parse(line) as { sessions?: Array<{ id?: string }> }).sessions ?? []
+      // An id names a file, so anything but a plain one is left out.
+      ids.push(...sessions.map(s => String(s.id ?? '')).filter(id => /^[\w-]+$/.test(id) && id !== sid))
+    } catch {
+      continue
+    }
+  }
+  parents.set(sid, { size, ids })
+  return ids
+}
+
+/** Where another chat's transcript is: in any project folder. */
+async function transcriptPath($: EngineInterface, sid: string): Promise<string> {
+  const had = transcripts.get(sid)
+  if (had !== undefined) return had
+  const root = `${claudeDirOf($)}/projects`
+  let found = ''
+  if (await $.fs.exists(root)) {
+    for (const entry of await $.fs.list(root)) {
+      if (entry.kind !== 'dir') continue
+      const path = `${root}/${entry.name}/${sid}.jsonl`
+      if (await $.fs.exists(path)) {
+        found = path
+        break
+      }
+    }
+  }
+  transcripts.set(sid, found)
+  return found
+}
+
+type SessionMap = Record<string, { folder?: unknown } | undefined>
+let sessionMapCache: { path: string; mtime: number; entries: SessionMap } | null = null
+
+/** graphify-sessions.json, parsed again only when it changed: a broken one is logged once. */
+async function sessionMap($: EngineInterface): Promise<SessionMap> {
+  try {
+    const path = `${claudeDirOf($)}/graphify-sessions.json`
+    if (!(await $.fs.exists(path))) return {}
+    const mtime = (await $.fs.stat(path)).mtimeMs
+    if (sessionMapCache?.path === path && sessionMapCache.mtime === mtime) return sessionMapCache.entries
+    let entries: SessionMap = {}
+    try {
+      entries = (JSON.parse(String(await $.fs.read(path))) ?? {}) as SessionMap
+    } catch (err) {
+      await logError($, 'family graph', err)
+    }
+    sessionMapCache = { path, mtime, entries }
+    return entries
+  } catch (err) {
+    await logError($, 'family graph', err)
+    return {}
+  }
+}
+
+const folderOf = (folder: unknown) => (typeof folder === 'string' ? slashes(folder).replace(/\/$/, '') : '')
+
+/**
+ * The folder of the session graph this chat's family shares, or ''. `/graphify session` writes it to
+ * graphify-sessions.json for every chat of the family; a chat started since is found by its ancestors,
+ * nearest first.
+ */
+async function familyFolder($: EngineInterface): Promise<string> {
+  try {
+    const entries = await sessionMap($)
+    if (!Object.keys(entries).length) return ''
+    const built = async (id: string) => {
+      const dir = folderOf(entries[id]?.folder)
+      return dir && (await $.fs.exists(`${dir}/graphify-out/graph.json`)) ? dir : ''
+    }
+    const { sid, path } = await transcriptOf($)
+    const own = await built(sid)
+    if (own) return own
+    const seen = new Set([sid])
+    let at = path
+    if (!(await $.fs.exists(at))) {
+      at = await transcriptPath($, sid)
+      // Not written yet: look again next time.
+      if (!at) transcripts.delete(sid)
+    }
+    let line = await parentIds($, sid, at, true)
+    for (let depth = 0; depth < FAMILY_DEPTH && line.length; depth += 1) {
+      const fresh = [...new Set(line)].filter(id => !seen.has(id))
+      for (const id of fresh) {
+        seen.add(id)
+        const dir = await built(id)
+        if (dir) return dir
+      }
+      line = []
+      for (const id of fresh) line.push(...(await parentIds($, id, parents.has(id) ? '' : await transcriptPath($, id))))
+    }
+  } catch (err) {
+    await logError($, 'family graph', err)
+  }
+  return ''
+}
+
+/** The session corpus beside the chat's folder, when it has a graph no other family has claimed. */
+async function ownSessionDir($: EngineInterface): Promise<string> {
+  const dir = `${slashes(await $.session.cwd()).replace(/\/$/, '')}/graphify-session`
+  if (!(await $.fs.exists(`${dir}/graphify-out/graph.json`))) return ''
+  const claimed = Object.values(await sessionMap($)).some(entry => folderOf(entry?.folder).toLowerCase() === dir.toLowerCase())
+  return claimed ? '' : dir
+}
+
+/** The graphify-out this chat shows: in the folder it chose, else its family's, else in its own. */
 async function graphOut($: EngineInterface): Promise<string> {
   const chosen = await read($, graphDirAtom)
   if (chosen) return `${chosen}/graphify-out`
+  const family = await familyFolder($)
+  if (family) return `${family}/graphify-out`
   // The folder's own graph; where there is none, the one `/graphify session` builds beside it.
   const cwd = slashes(await $.session.cwd())
   const own = `${cwd}/graphify-out`
   if (await $.fs.exists(`${own}/graph.json`)) return own
-  const session = `${cwd}/graphify-session/graphify-out`
-  return (await $.fs.exists(`${session}/graph.json`)) ? session : own
+  const session = await ownSessionDir($)
+  return session ? `${session}/graphify-out` : own
 }
+/** A path as the Graphify box writes it: from the chat's folder when it is inside it. */
+const shortPath = (cwd: string, path: string) => (path.startsWith(`${cwd}/`) || path === cwd ? `${cwd.split('/').pop()}${path.slice(cwd.length)}` : path)
+
 /** One line for the Graphify box: which graph this chat looks for, and whether it is there. */
 async function graphSource($: EngineInterface, found: boolean): Promise<string> {
   const chosen = await read($, graphDirAtom)
   const cwd = slashes(await $.session.cwd()).replace(/\/$/, '')
-  const short = (path: string) => (path.startsWith(`${cwd}/`) || path === cwd ? `${cwd.split('/').pop()}${path.slice(cwd.length)}` : path)
+  const short = (path: string) => shortPath(cwd, path)
   const out = await graphOut($)
   if (!found) {
     const also = chosen ? '' : ` or ${short(`${cwd}/graphify-session/graphify-out/graph.json`)}`
@@ -521,8 +654,10 @@ async function graphSource($: EngineInterface, found: boolean): Promise<string> 
   const session = `${cwd}/graphify-session/graphify-out`
   // A graph the person picked needs no line.
   if (chosen) return ''
+  const family = await familyFolder($)
+  if (family && out === `${family}/graphify-out`) return `Session graph (shared): ${short(family)}`
   const kind = out === session ? 'Session graph' : 'Folder graph'
-  const other = out !== session && (await $.fs.exists(`${session}/graph.json`)) ? ' · /graphify-box path session shows the session graph' : ''
+  const other = out !== session && (await ownSessionDir($)) ? ' · /graphify-box path session shows the session graph' : ''
   return `${kind}: ${short(out)}${other}`
 }
 const graphHtmlPath = async ($: EngineInterface) => `${await graphOut($)}/graph.html`
@@ -544,15 +679,17 @@ async function fullFolder($: EngineInterface, typed: string) {
 /** `/graphify-box path`: shows, sets or clears the folder whose graph this chat shows. */
 async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
   const now = await read($, graphDirAtom)
-  if (!typed) return now ? `This chat shows the graph in ${now}/graphify-out. Clear it with /graphify-box path clear.` : "This chat shows the graph of its own folder. Choose another with /graphify-box path <folder>."
-  const dir = typed === 'clear' ? '' : await fullFolder($, typed === 'session' ? 'graphify-session' : typed)
+  const family = await familyFolder($)
+  const usual = family ? `the session graph its chats share, in ${family}` : 'the graph of its own folder'
+  if (!typed) return now ? `This chat shows the graph in ${now}/graphify-out. Clear it with /graphify-box path clear.` : `This chat shows ${usual}. Choose another with /graphify-box path <folder>.`
+  const dir = typed === 'clear' ? '' : typed === 'session' && family ? family : await fullFolder($, typed === 'session' ? 'graphify-session' : typed)
   // Kept with the conversation: a resume brings it back, and no other chat sees it.
   await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
   await update($, graphAtom, () => NO_GRAPH)
   await readGraphFile($)
   $.ui.invalidate('ui.render')
   const hiddenNote = (await read($, graphBoxAtom)) ? '' : ' The Graphify box is off: /graphify-box turns it on.'
-  if (!dir) return `Back to the graph of this chat's own folder.${hiddenNote}`
+  if (!dir) return `Back to ${family ? usual.replace(' its ', ' the ') : "the graph of this chat's own folder"}.${hiddenNote}`
   const found = (await read($, graphAtom)).mtime ? '' : ' No graph is there yet; it shows once graphify builds one.'
   return `This chat now shows the graph in ${dir}/graphify-out.${found}${hiddenNote}`
 }
@@ -580,16 +717,35 @@ async function buildDir($: EngineInterface, kind: BuildKind) {
   return kind === 'session' ? `${cwd}/graphify-session` : cwd
 }
 
-const isBuilt = async ($: EngineInterface, kind: BuildKind) => Boolean(await $.fs.exists(`${await buildDir($, kind)}/graphify-out/graph.json`))
+const isBuilt = async ($: EngineInterface, kind: BuildKind) =>
+  kind === 'session' ? Boolean((await familyFolder($)) || (await ownSessionDir($))) : Boolean(await $.fs.exists(`${await buildDir($, kind)}/graphify-out/graph.json`))
 
 /** Notes which buttons are still needed. */
 async function readBuilt($: EngineInterface) {
   const now = { folder: await isBuilt($, 'folder'), session: await isBuilt($, 'session') }
   const had = await read($, builtAtom)
   if (had.folder !== now.folder || had.session !== now.session) await update($, builtAtom, () => now)
-  // A graph made after all, by an answered question or by hand, takes its message away.
+  // A graph made after all, by an answered question or by hand, is shown like any other.
   const { failed } = await read($, buildAtom)
-  if (failed && now[failed]) await update($, buildAtom, () => NO_BUILD)
+  if (failed && now[failed]) await showBuilt($, failed)
+}
+
+/** Ends a build that made its graph, and turns the box to it. */
+async function showBuilt($: EngineInterface, kind: BuildKind) {
+  // Claimed in one write: the timer and a turn's end can both get here.
+  let claimed = false
+  await update($, buildAtom, cur => {
+    claimed = cur.kind === kind || cur.failed === kind
+    return claimed ? NO_BUILD : cur
+  })
+  if (!claimed) return
+  // A family graph is shown by default, so only the other one is chosen.
+  const family = await familyFolder($)
+  const chosen = kind === 'session' ? !family : Boolean(family)
+  const dir = chosen ? await buildDir($, kind) : ''
+  await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
+  await update($, graphAtom, () => NO_GRAPH)
+  builtNow = { kind, out: await graphOut($) }
 }
 
 /** The folder and session buttons: run that /graphify command in this chat. One at a time. */
@@ -605,36 +761,45 @@ async function startBuild($: EngineInterface, kind: BuildKind) {
     return
   }
   // Not awaited: the command waits for the chat to be idle, and a press must not.
-  void $.command.run({ command: 'graphify', args: kind }).catch(async err => {
-    await logError($, 'build', err)
-    await update($, buildAtom, () => ({ ...NO_BUILD, failed: kind, error: `Could not run /graphify ${kind}: ${err instanceof Error ? err.message : String(err)}` }))
-  })
+  void $.command
+    .run({ command: 'graphify', args: kind })
+    .then(() => update($, buildAtom, cur => (cur.kind === kind ? { ...cur, resolved: true } : cur)))
+    .catch(async err => {
+      await logError($, 'build', err)
+      await update($, buildAtom, cur => (cur.kind === kind ? { ...NO_BUILD, failed: kind, error: `Could not run /graphify ${kind}: ${err instanceof Error ? err.message : String(err)}` } : cur))
+    })
 }
 
+// An agent in one of these may still be making the graph.
+const BUSY_AGENT = new Set(['pending', 'running', 'waiting'])
+// One idle look can fall between the last agent's end and the chat's next turn.
+const IDLE_CHECKS = 2
+
 /**
- * The chat is idle: the box shows the new graph once there is one. With none, the build ends only after its
- * command's turn did and no agent it may have started still runs; until then it stays "creating".
+ * The chat is idle: the box shows the new graph once there is one. With none, the build fails only after its
+ * command's turn did (or the command came back without one), and two timer looks in a row found no agent at
+ * work; until then it stays "creating".
  */
 async function finishBuild($: EngineInterface, turnEnded: boolean) {
   const build = await read($, buildAtom)
-  if (!build.kind) return
-  const built = await isBuilt($, build.kind)
-  if (!built) {
-    if (!build.ran || !(turnEnded || build.ended)) return
-    if ((await $.agent.list()).some(a => a.status === 'running')) {
-      if (!build.ended) await update($, buildAtom, cur => ({ ...cur, ended: true }))
-      return
-    }
-    const error = `/graphify ${build.kind} has made no graph yet. Claude may be waiting for your answer.`
-    await update($, buildAtom, () => ({ ...NO_BUILD, failed: build.kind, error }))
+  const { kind } = build
+  if (!kind) return
+  if (await isBuilt($, kind)) {
+    await showBuilt($, kind)
+    await readGraphFile($)
     return
   }
-  // The box turns to what was just built.
-  const dir = build.kind === 'session' ? await buildDir($, build.kind) : ''
-  await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
-  await update($, graphAtom, () => NO_GRAPH)
-  await update($, buildAtom, () => NO_BUILD)
-  await readGraphFile($)
+  // Still queued behind the chat's work, or its own turn has not ended.
+  if (!build.ran && !build.resolved) return
+  if (build.ran && !(turnEnded || build.ended)) return
+  const busy = (await $.agent.list()).some(a => BUSY_AGENT.has(a.status))
+  const idle = busy || turnEnded ? 0 : (build.idle ?? 0) + 1
+  if (idle < IDLE_CHECKS) {
+    if (build.ended !== build.ran || (build.idle ?? 0) !== idle) await update($, buildAtom, cur => (cur.kind === kind ? { ...cur, ended: cur.ran, idle } : cur))
+    return
+  }
+  const error = build.ran ? `/graphify ${kind} has made no graph yet. Claude may be waiting for your answer.` : `/graphify ${kind} did not start: its prompt never reached the chat.`
+  await update($, buildAtom, cur => (cur.kind === kind && cur.ran === build.ran ? { ...NO_BUILD, failed: kind, error } : cur))
 }
 
 /** A file's text. Above the engine's 4 MB a read, it is taken in pieces and joined before decoding. */
@@ -672,32 +837,81 @@ async function communityNames($: EngineInterface, folder: string): Promise<Recor
 }
 
 let readingGraph = false
+// The graphify-out the box last showed: undefined until this chat's first look.
+let shownGraph: string | undefined
+// The graph a button just built, until its toast is out.
+let builtNow: { kind: BuildKind; out: string } | null = null
+// The last graph said to be cut down, so a rebuild with the same cut is not said again.
+let saidCut = ''
+
+const grouped = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, ',')
+const many = (n: number, word: string) => `${grouped(n)} ${word}${n === 1 ? '' : 's'}`
+
+/** One toast for what just changed in the box: a graph built, another graph shown, or one not drawn whole. */
+async function announce($: EngineInterface, out: string, view: GraphView, size: number) {
+  // A graph written while its build still runs is said once, as built, when the build ends.
+  const { kind } = await read($, buildAtom)
+  if (kind && builtNow?.out !== out) {
+    const target = (kind === 'session' && (await familyFolder($))) || (await buildDir($, kind))
+    if (out === `${target}/graphify-out`) return
+  }
+  const built = builtNow?.out === out ? builtNow : null
+  if (built) builtNow = null
+  const other = shownGraph !== undefined && shownGraph !== out
+  shownGraph = out
+  const cut = view.tooBig ? 'big' : view.cut ? `${view.cut.nodes}|${view.cut.links}` : ''
+  const newCut = Boolean(cut) && saidCut !== `${out}|${cut}`
+  saidCut = cut ? `${out}|${cut}` : ''
+  if (!(built || other || newCut) || !(await read($, graphBoxAtom))) return
+  const where = shortPath(slashes(await $.session.cwd()).replace(/\/$/, ''), out)
+  if (view.tooBig) {
+    const mb = (bytes: number) => grouped(Math.ceil(bytes / (1024 * 1024)))
+    $.ui.toast(`Live Inventory: graph not drawn: ${where} is ${mb(size)} MB, over the ${mb(MAX_GRAPH_BYTES)} MB limit`)
+    return
+  }
+  const counts = `${many(view.nodes, 'node')}, ${many(view.links, 'link')}`
+  const gone = view.cut ? [view.cut.nodes ? many(view.cut.nodes, 'node') : '', view.cut.links ? many(view.cut.links, 'link') : ''].filter(Boolean).join(' and ') : ''
+  const left = gone ? `${gone} left out (limit ${many(MOST_NODES, 'node')}, ${many(MOST_LINKS, 'link')})` : ''
+  const said = built ? `graph built: ${counts}, ${built.kind}` : other ? `now showing ${where}: ${counts}` : `${where} trimmed`
+  $.ui.toast(`Live Inventory: ${said}${left ? `${built || other ? '; ' : ': '}${left}` : ''}`)
+}
 
 /** Reads graphify-out/graph.json of the chat's folder, again only when the file changed. */
 async function readGraphFile($: EngineInterface) {
   try {
     await readBuilt($)
-    const hasHtml = Boolean(await $.fs.exists(await graphHtmlPath($)))
+    const out = await graphOut($)
+    const hasHtml = Boolean(await $.fs.exists(`${out}/graph.html`))
     if ((await read($, graphHtmlAtom)) !== hasHtml) await update($, graphHtmlAtom, () => hasHtml)
-    const path = `${await graphOut($)}/graph.json`
+    const path = `${out}/graph.json`
     if (!(await $.fs.exists(path))) {
+      shownGraph ??= ''
       if ((await read($, graphAtom)).mtime) await update($, graphAtom, () => NO_GRAPH)
       return
     }
     const stat = await $.fs.stat(path)
     const had: GraphView = await read($, graphAtom)
-    if (!stat || (stat.mtimeMs === had.mtime && (had.tooBig || had.layout === LAYOUT))) return
+    if (!stat || (stat.mtimeMs === had.mtime && (had.tooBig || had.layout === LAYOUT))) {
+      // Kept from before a reload: it was on screen already.
+      shownGraph ??= out
+      return
+    }
     if (stat.size > MAX_GRAPH_BYTES) {
-      await update($, graphAtom, () => ({ ...NO_GRAPH, mtime: stat.mtimeMs, tooBig: true }))
+      const big = { ...NO_GRAPH, mtime: stat.mtimeMs, tooBig: true }
+      await update($, graphAtom, () => big)
+      await announce($, out, big, stat.size)
       return
     }
     // The timer and a tool call can both get here; one parse of a large graph at a time.
     if (readingGraph) return
     readingGraph = true
     try {
-      const view = readGraph(await readWhole($, path, stat.size), stat.mtimeMs, await communityNames($, await graphOut($)))
+      const view = readGraph(await readWhole($, path, stat.size), stat.mtimeMs, await communityNames($, out))
       // A half-written or broken file keeps the last good picture.
-      if (view) await update($, graphAtom, () => view)
+      if (view) {
+        await update($, graphAtom, () => view)
+        await announce($, out, view, stat.size)
+      }
     } finally {
       readingGraph = false
     }
@@ -1213,6 +1427,13 @@ export const register: Register = on => {
     claudeDir = claudeDirOf($)
     // A new chat in the same process re-syncs its own Graphify-box state on the first read.
     graphBox = undefined
+    // What was read for another chat, or already said in one, is forgotten.
+    shownGraph = undefined
+    builtNow = null
+    saidCut = ''
+    sessionMapCache = null
+    parents.clear()
+    transcripts.clear()
     await $.command.register({ name: 'inventory', description: 'Show the to-do list, files, connectors, plugins, skills and commands of this chat', immediate: true })
     await $.command.register({ name: GRAPH_BOX_COMMAND, description: 'Turn the Graphify box off or on; "path <folder>" picks the graph this chat shows', immediate: true })
     try {
@@ -1279,11 +1500,20 @@ export const register: Register = on => {
 
   // The engine submits a command's prompt once it runs: from here the next turn to end is the build's.
   on('prompt.submit', async ($, e, next) => {
-    if (e.command?.name === 'graphify') {
-      const kind = e.command.args.trim().split(/\s+/)[0]
-      await update($, buildAtom, cur => (cur.kind && cur.kind === kind ? { ...cur, ran: true, ended: false } : cur))
+    if (e.command?.name !== 'graphify') return next(e)
+    const kind = e.command.args.trim().split(/\s+/)[0]
+    await update($, buildAtom, cur => (cur.kind && cur.kind === kind ? { ...cur, ran: true, ended: false, idle: 0 } : cur))
+    const sent = await next(e)
+    // Dropped further down: no turn will come of it.
+    const dropped = sent?.drop
+    if (dropped !== undefined) {
+      try {
+        await update($, buildAtom, cur => (cur.kind && cur.kind === kind ? { ...NO_BUILD, failed: cur.kind, error: `/graphify ${kind} did not start: ${dropped || 'its prompt was dropped'}` } : cur))
+      } catch (err) {
+        await logError($, 'build', err)
+      }
     }
-    return next(e)
+    return sent
   }).catch(($, e, next) => next(e))
 
   // What is happening right now, for the card at the top.
@@ -1293,6 +1523,8 @@ export const register: Register = on => {
       if (id === undefined) {
         await keepOpen($)
         await setLive($, cur => ({ ...cur, working: true }))
+        // A new turn: the idle looks of a build start over.
+        await update($, buildAtom, cur => (cur.idle ? { ...cur, idle: 0 } : cur))
         const at = await $.clock.now()
         await setPet($, cur => ({ ...cur, actAt: at, doneAt: 0 }))
         await readTitle($)

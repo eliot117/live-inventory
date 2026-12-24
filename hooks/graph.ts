@@ -8,7 +8,7 @@ export const MAX_GRAPH_BYTES = 24 * 1024 * 1024
 export const READ_BYTES = 4 * 1024 * 1024
 /** The most nodes and links drawn: the best connected, so a large graph stays quick. */
 // The most that one Svg can carry: every node and link up to here is drawn.
-const MOST_NODES = 5000
+export const MOST_NODES = 5000
 // With fewer communities than this, none of them is "in the middle".
 const MIDDLE_FROM = 5
 // And the groups round the middle one are drawn in toward it by this much.
@@ -16,7 +16,7 @@ const DRAW_IN = 0.86
 const DRAW_IN_PACKED = 0.64
 // The most the drawing is opened out to use the box.
 const FILL = 1.4
-const MOST_LINKS = 12000
+export const MOST_LINKS = 12000
 /** The most characters one Svg takes. One over, and the app refuses the whole pane. */
 export const SVG_MOST = 131072
 // What the pane still adds after the fit: the space that centres the graph in the box.
@@ -239,6 +239,13 @@ export function readGraph(text: string, mtime: number, names: Record<string, str
   }
   const kept = [...edges.values()].slice(0, MOST_LINKS)
   const spots = layout(shown.map(n => n.group), kept)
+  let cut: GraphView['cut']
+  if (all.length > MOST_NODES || edges.size > MOST_LINKS) {
+    const known = new Set(all.map(n => n.id))
+    const pairs = new Set<string>()
+    for (const [a, b] of links) if (a !== b && known.has(a) && known.has(b)) pairs.add(a < b ? `${a}\n${b}` : `${b}\n${a}`)
+    cut = { nodes: all.length - shown.length, links: pairs.size - kept.length }
+  }
   return {
     nodes: nodes.length,
     links: links.length,
@@ -246,6 +253,7 @@ export function readGraph(text: string, mtime: number, names: Record<string, str
     edges: kept,
     mtime,
     layout: LAYOUT,
+    ...(cut ? { cut } : {}),
   }
 }
 
@@ -633,7 +641,7 @@ function drawGraph(view: GraphView, width: number, height: number): string {
       // Over each link, a soft light that travels from its source to its target: a wide faint dash under a fine one.
       // Both move one whole gap a turn, so the loop has no seam.
       const light = (wide: number, seen: number) =>
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="${own ? 0.2 : 0.3}s" repeatCount="indefinite"/></path>`
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="${own ? 0.27 : 0.4}s" repeatCount="indefinite"/></path>`
       return (
         `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${((own ? 1.1 : 0.8) * fine) / q}" stroke-opacity="${(own ? 0.65 : 0.28) * fine}"/>` +
         (halo ? light(own ? 5 : 4, own ? 0.2 : 0.14) : '') +

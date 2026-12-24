@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
-import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset } from './art'
+import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset, LAP_MS } from './art'
 import { LAYOUT, graphHeight, graphSvg, readGraph } from './graph'
 const MEMORY = [
   { path: '/Users/test/vault/CLAUDE.md', type: 'Project', tokens: 500 },
@@ -24,7 +24,7 @@ const disk = (path: string) => {
 /** Mocks every $ call the mod makes. `files` is the fake disk. */
 type Cmd = { name: string; description: string; source: string; plugin?: string }
 
-function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][], commands: Cmd[] = [], gate?: Promise<void>, history: unknown[] = [], onTool?: (e: unknown) => unknown) {
+function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][], commands: Cmd[] = [], gate?: Promise<void>, history: unknown[] = [], onTool?: (e: unknown) => unknown, said: string[] = []) {
   on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
   on('command.register', async () => ({ value: undefined }) as never)
   on('command.list', async () => ({ value: commands }) as never)
@@ -77,7 +77,7 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
     opened.push(`closed:${(e as { id: string }).id}`)
     return { value: undefined } as never
   })
-  on('ui.toast', async () => ({ value: undefined }) as never)
+  on('ui.toast', async (_$, e) => (said.push(String((e as { text?: string }).text)), { value: undefined }) as never)
   on('tool.call', async (_$, e) => {
     const answer = onTool?.(e)
     if (answer) return answer as never
@@ -354,6 +354,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     running = false
     await clock.advance(3000)
     await clock.settle()
+    expect(await ui.find(creating), 'one quiet look is not enough').toBeDefined()
+    await clock.advance(3000)
+    await clock.settle()
     expect(await ui.find({ text: /\/graphify folder has made no graph yet/ }), 'the timer ends it').toBeDefined()
 
     files['/Users/test/vault/graphify-out/graph.json'] = tiny
@@ -367,6 +370,36 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(await ui.find(creating), 'a resume drops it').toBeUndefined()
   })
+
+  const LIST = '~/.claude/graphify-sessions.json'
+  const HEAD = '~/.claude/projects/-Users-test-vault/sid.jsonl'
+  const shared = JSON.stringify({ nodes: [{ id: 'x', label: 'x' }, { id: 'y', label: 'y' }, { id: 'z', label: 'z' }], links: [{ source: 'x', target: 'y' }] })
+  const derived = (...ids: string[]) =>
+    `{"type":"mode"}\n${JSON.stringify({ type: 'derived-from', v: 1, sessionId: 'sid', sessions: ids.map(id => ({ type: 'claude_code_session', id })) })}\n`
+  const family = { '/Users/test/vault/graphify-out/graph.json': tiny, '/Users/other/fam/graphify-out/graph.json': shared }
+  const cases: Array<{ name: string; files: Record<string, string>; found: boolean }> = [
+    { name: "by the chat's own id", files: { ...family, [LIST]: JSON.stringify({ sid: { folder: '/Users/other/fam' } }) }, found: true },
+    { name: "by an ancestor's id", files: { ...family, [LIST]: JSON.stringify({ parent: { folder: '/Users/other/fam' } }), [HEAD]: derived('gone', 'parent') }, found: true },
+    { name: 'with no list file', files: { ...family }, found: false },
+    { name: 'with a broken list file', files: { ...family, [LIST]: '{"sid": {' }, found: false },
+    { name: 'whose folder was deleted', files: { '/Users/test/vault/graphify-out/graph.json': tiny, [LIST]: JSON.stringify({ sid: { folder: '/Users/other/fam' } }) }, found: false },
+  ]
+  for (const c of cases) {
+    test(`the family's session graph ${c.name} (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+      const files = { ...c.files }
+      const clock = setup(on, files, [], [])
+      on('fs.stat', async () => ({ value: { size: 500, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+      await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+      await clock.settle()
+      const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+      const line = c.found ? /Session graph \(shared\): \/Users\/other\/fam/ : /Folder graph: vault\/graphify-out/
+      expect(await ui.find({ text: line }), 'the footer names the graph').toBeDefined()
+      expect(Boolean(await ui.find({ key: 'graph-session' })), 'session button only without a family graph').toBe(!c.found)
+      const box = async (args: string) => ((await $.command.run({ command: 'graphify-box', args } as never)) as { text?: string }).text
+      expect(await box('path session'), 'session means the family folder').toMatch(c.found ? /\/Users\/other\/fam\/graphify-out/ : /vault\/graphify-session\/graphify-out/)
+      expect(await box('path clear')).toMatch(c.found ? /share/ : /own folder/)
+    })
+  }
 
   test(`a graph already built hides the button that made it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files = { '/Users/test/vault/graphify-out/graph.json': tiny, '/Users/test/vault/graphify-session/graphify-out/graph.json': tiny }
@@ -766,6 +799,7 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · \d+ links<\/tspan><tspan [^>]*fill="#\w+">Zero club</)
   expect(svg).toContain('.n:hover text{opacity:1}')
   expect(svg, 'lights travel along the links').toContain('<animate attributeName="stroke-dashoffset"')
+  expect(svg, 'still quick inside a community').toContain('dur="0.27s"')
   expect(svg.length, 'inside the Svg limit').toBeLessThan(131072)
   // The solid dots only: the unseen rings to point at are drawn over them.
   const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="#/g)].map(m => [Number(m[1]), Number(m[2]), Number(m[3])] as const)
@@ -1202,7 +1236,7 @@ test('every other circle is drawn the same way as the logo', () => {
     expect(spin(key, plain, 2234).source, `${key} left alone by a redraw`).toBe(first.source)
   }
   const changed = spin('connector', connectorTile(undefined, 'Notion', 3, true), 2400 + 600)
-  expect(changed.source, 'a new count carries on from the point reached').toContain('begin="-0.200s"')
+  expect(changed.source, 'a new count carries on from the point reached').toContain('begin="-1.450s"')
   expect(spin('box', sectionIcon('agents', false), 3000).isInteractive, 'at rest, a plain picture').toBe(false)
 })
 
@@ -1236,3 +1270,200 @@ test('a folder with no graph of its own shows the session graph', { timeoutMs: 3
   const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
   expect(await ui.find({ text: /2 nodes . 1 link/ }), 'drawn from graphify-session').toBeDefined()
 })
+
+type Dollar = Parameters<NonNullable<Parameters<typeof test>[2]>>[0]
+const VAULT = '/Users/test/vault'
+const FOLDER = `${VAULT}/graphify-out/graph.json`
+const FAMILY_LIST = '~/.claude/graphify-sessions.json'
+const HERE = '~/.claude/projects/-Users-test-vault/sid.jsonl'
+const CREATING = { type: 'Text', text: /^ {2}creating {2}$/ } as const
+const DONE = { turnId: 't1', answer: '', reason: 'answer', durationMs: 1, steps: 1 } as never
+const nodesOf = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `n${i}`, label: `n${i}` }))
+const graphOf = (n: number) => JSON.stringify({ nodes: nodesOf(n), links: [{ source: 'n0', target: 'n1' }] })
+const cameFrom = (sid: string, id: string) => `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: sid, sessions: [{ id }] })}\n`
+
+/** A started chat with its pane open, and every toast it sends. Extra hooks go in before this is called. */
+async function start($: Dollar, on: On, files: Record<string, string>, size?: number) {
+  const said: string[] = []
+  const clock = setup(on, files, [], [], [], undefined, [], undefined, said)
+  on('fs.stat', async (_$, e) => ({ value: { size: size ?? (files[disk((e as { path: string }).path)] ?? '').length, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+  await $.session.start({ source: 'startup', cwd: VAULT, surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'desktop', component: 'Pane', requestId: 'live-inventory', props: paneProps })
+  const tick = async (times = 1) => {
+    for (let i = 0; i < times; i += 1) {
+      await clock.advance(3000)
+      await clock.settle()
+    }
+  }
+  const box = (args: string) => $.command.run({ command: 'graphify-box', args } as never)
+  return { ui, clock, said, tick, box }
+}
+
+/** The hooks a build button goes through, with the agents the chat has. */
+function buildHooks(on: On, agents: () => Array<Record<string, string>>) {
+  on('command.run', { command: 'graphify' }, async () => ({}) as never)
+  on('turn.complete', async () => ({ text: '' }) as never)
+  on('prompt.submit', async (_$, e) => ({ text: (e as { text: string }).text }) as never)
+  on('agent.list', async () => ({ value: agents() }) as never)
+}
+const asked = ($: Dollar) => $.prompt.submit({ text: '/graphify folder', command: { name: 'graphify', args: 'folder' } } as never)
+
+test('a build command that comes back with no prompt ends the build', { timeoutMs: 30000 }, async ($, on) => {
+  buildHooks(on, () => [])
+  const { ui, clock, tick } = await start($, on, {})
+  await ui.press({ key: 'graph-folder' })
+  await clock.settle()
+  await tick()
+  expect(await ui.find(CREATING), 'one quiet look is not enough').toBeDefined()
+  await tick()
+  expect(await ui.find({ text: /\/graphify folder did not start/ })).toBeDefined()
+  expect(await ui.find({ key: 'graph-folder' }), 'the button is back').toBeDefined()
+})
+
+test('a dropped build prompt ends the build and says why', { timeoutMs: 30000 }, async ($, on) => {
+  on('command.run', { command: 'graphify' }, async () => ({}) as never)
+  on('prompt.submit', async () => ({ drop: 'blocked by a hook' }) as never)
+  on('agent.list', async () => ({ value: [] }) as never)
+  const { ui, clock } = await start($, on, {})
+  await ui.press({ key: 'graph-folder' })
+  await clock.settle()
+  await asked($)
+  await clock.settle()
+  expect(await ui.find({ text: /did not start: blocked by a hook/ })).toBeDefined()
+  expect(await ui.find(CREATING)).toBeUndefined()
+})
+
+test('a waiting or pending agent holds the build open', { timeoutMs: 30000 }, async ($, on) => {
+  let status = 'waiting'
+  buildHooks(on, () => (status ? [{ id: 'b1', description: 'part', type: 'general-purpose', status }] : []))
+  const { ui, clock, tick } = await start($, on, {})
+  await ui.press({ key: 'graph-folder' })
+  await clock.settle()
+  await asked($)
+  await $.turn.complete(DONE)
+  await clock.settle()
+  await tick(3)
+  expect(await ui.find(CREATING), 'waiting').toBeDefined()
+  status = 'pending'
+  await tick(3)
+  expect(await ui.find(CREATING), 'pending').toBeDefined()
+  status = ''
+  await tick(2)
+  expect(await ui.find({ text: /has made no graph yet/ })).toBeDefined()
+})
+
+test('a graph that arrives after the failure is shown, and said once', { timeoutMs: 30000 }, async ($, on) => {
+  buildHooks(on, () => [])
+  const files: Record<string, string> = {
+    [FAMILY_LIST]: JSON.stringify({ sid: { folder: '/Users/other/fam' } }),
+    '/Users/other/fam/graphify-out/graph.json': graphOf(3),
+  }
+  const { ui, clock, said, tick } = await start($, on, files)
+  await ui.press({ key: 'graph-folder' })
+  await clock.settle()
+  await asked($)
+  await $.turn.complete(DONE)
+  await clock.settle()
+  await tick(2)
+  expect(await ui.find({ text: /has made no graph yet/ })).toBeDefined()
+  files[FOLDER] = graphOf(2)
+  await tick(2)
+  expect(await ui.find({ text: /made no graph/ }), 'the message goes').toBeUndefined()
+  expect(await ui.find({ text: /Session graph \(shared\)/ }), 'the box turns from the family graph to the new one').toBeUndefined()
+  expect(said).toEqual(['Live Inventory: graph built: 2 nodes, 1 link, folder'])
+})
+
+test("a grandparent's session graph is found, in any project folder", { timeoutMs: 30000 }, async ($, on) => {
+  on('fs.list', async () => ({ value: ['-Users-test-vault', 'other'].map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })) }) as never)
+  const { ui } = await start($, on, {
+    [FOLDER]: graphOf(2),
+    '/Users/other/fam/graphify-out/graph.json': graphOf(3),
+    [FAMILY_LIST]: JSON.stringify({ grand: { folder: '/Users/other/fam' } }),
+    [HERE]: cameFrom('sid', 'parent'),
+    '~/.claude/projects': '',
+    '~/.claude/projects/other/parent.jsonl': cameFrom('parent', 'grand') + cameFrom('parent', 'sid'),
+  })
+  expect(await ui.find({ text: /Session graph \(shared\): \/Users\/other\/fam/ })).toBeDefined()
+  expect(await ui.find({ key: 'graph-session' }), 'already built').toBeUndefined()
+})
+
+test("another family's session graph beside the folder does not count", { timeoutMs: 30000 }, async ($, on) => {
+  const { ui } = await start($, on, {
+    [FOLDER]: graphOf(2),
+    [`${VAULT}/graphify-session/graphify-out/graph.json`]: graphOf(3),
+    [FAMILY_LIST]: JSON.stringify({ stranger: { folder: `${VAULT}/graphify-session` } }),
+  })
+  expect(await ui.find({ key: 'graph-session' }), 'this chat has none yet').toBeDefined()
+  expect(await ui.find({ text: /Folder graph: vault\/graphify-out/ })).toBeDefined()
+  expect(await ui.find({ text: /path session shows the session graph/ })).toBeUndefined()
+})
+
+test('a broken family list is logged once, however often it is looked at', { timeoutMs: 30000 }, async ($, on) => {
+  const files: Record<string, string> = { [FOLDER]: graphOf(2), [FAMILY_LIST]: '{"sid": {' }
+  const { tick } = await start($, on, files)
+  await tick(3)
+  expect((files['~/.claude/mods-logs/live-inventory.log'] ?? '').split('family graph').length - 1).toBe(1)
+})
+
+test('a toast says when the box starts showing another graph, and only then', { timeoutMs: 30000 }, async ($, on) => {
+  const { said, tick, box, clock } = await start($, on, { [FOLDER]: graphOf(2), [`${VAULT}/graph-a/graphify-out/graph.json`]: graphOf(4) })
+  await tick(2)
+  expect(said, 'the first look says nothing').toEqual([])
+  await box('path graph-a')
+  await clock.settle()
+  await tick(2)
+  expect(said).toEqual(['Live Inventory: now showing vault/graph-a/graphify-out: 4 nodes, 1 link'])
+})
+
+test('a toast says what a trimmed graph leaves out, once', { timeoutMs: 30000 }, async ($, on) => {
+  const nodes = nodesOf(200)
+  const links = nodes.flatMap((a, i) => nodes.slice(i + 1).map(b => ({ source: a.id, target: b.id })))
+  const { said, tick } = await start($, on, { [FOLDER]: JSON.stringify({ nodes, links }) })
+  await tick(2)
+  expect(said).toEqual(['Live Inventory: vault/graphify-out trimmed: 7,900 links left out (limit 5,000 nodes, 12,000 links)'])
+})
+
+test('a toast says when a graph is too big to draw, once', { timeoutMs: 30000 }, async ($, on) => {
+  const { said, tick } = await start($, on, { [FOLDER]: graphOf(2) }, 30 * 1024 * 1024)
+  await tick(2)
+  expect(said).toEqual(['Live Inventory: graph not drawn: vault/graphify-out is 30 MB, over the 24 MB limit'])
+})
+
+test('the border round a box in use laps in 1.55 s; its rings stay quick', () => {
+  expect(LAP_MS).toBe(1550)
+  expect(connectorTile(undefined, 'Notion', 2, true)).toContain('dur="1.55s"')
+  expect(sectionIcon('agents', true)).toContain('dur="0.7s"')
+})
+
+test('a graph seen while its build still runs is said once, as built', { timeoutMs: 30000 }, async ($, on) => {
+  buildHooks(on, () => [])
+  on('turn.start', async (_$, e) => ({ turnId: (e as { turnId: string }).turnId }) as never)
+  const files: Record<string, string> = {}
+  const { ui, clock, said, tick } = await start($, on, files)
+  await ui.press({ key: 'graph-folder' })
+  await clock.settle()
+  await asked($)
+  await $.turn.start({ turnId: 't1' } as never)
+  files[FOLDER] = graphOf(2)
+  await tick(2)
+  expect(said, 'nothing while the build runs').toEqual([])
+  await $.turn.complete(DONE)
+  await clock.settle()
+  await tick(2)
+  expect(said).toEqual(['Live Inventory: graph built: 2 nodes, 1 link, folder'])
+})
+
+test("the chat's own record is found after it moved to another folder", { timeoutMs: 30000 }, async ($, on) => {
+  on('fs.list', async () => ({ value: [{ name: 'other', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] }) as never)
+  const two = JSON.stringify({ type: 'derived-from', v: 1, sessionId: 'sid', sessions: [{ id: 'stranger' }] })
+  const { ui } = await start($, on, {
+    [FOLDER]: graphOf(2),
+    '/Users/other/fam/graphify-out/graph.json': graphOf(3),
+    [FAMILY_LIST]: JSON.stringify({ parent: { folder: '/Users/other/fam' } }),
+    '~/.claude/projects': '',
+    '~/.claude/projects/other/sid.jsonl': `${two}\n${cameFrom('sid', 'parent')}`,
+  })
+  expect(await ui.find({ text: /Session graph \(shared\): \/Users\/other\/fam/ })).toBeDefined()
+})
+

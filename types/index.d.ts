@@ -163,7 +163,17 @@ declare module 'claude-code' {
 export type BuildKind = 'folder' | 'session'
 
 /** One build: `kind` is empty when none runs, `ran` once its command's prompt went in, `ended` once that turn did. */
-export type GraphBuild = { kind: BuildKind | ''; ran: boolean; ended: boolean; error: string; failed: BuildKind | '' }
+export type GraphBuild = {
+  kind: BuildKind | ''
+  ran: boolean
+  ended: boolean
+  error: string
+  failed: BuildKind | ''
+  /** The command came back; with `ran` still false, its prompt was never submitted. */
+  resolved?: boolean
+  /** Timer looks in a row that found the chat idle and no graph. */
+  idle?: number
+}
 
 /** Hook firings by event, and how far into the transcript they are read. */
 export type Hooks = {
@@ -204,4 +214,6 @@ export type GraphView = {
   layout?: number
   /** The file is there but too large to draw. */
   tooBig?: boolean
+  /** Nodes and links left out to keep the picture within its limits. */
+  cut?: { nodes: number; links: number }
 }
