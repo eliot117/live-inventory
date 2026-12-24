@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.29.1] - 2026-12-24
+### Changed
+- The node name that shows on hover in the Graphify box sits a little higher above its dot.
+
 ## [0.29.0] - 2026-12-24
 ### Changed
 - **Open** on the Graphify box shows the graph in a new tab of the app's side panel again, and never opens your browser.

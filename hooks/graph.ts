@@ -717,7 +717,8 @@ function drawGraph(view: GraphView, width: number, height: number): string {
     const said = `${o.label} · ${o.degree} links`
     // Two lines, the node and under it its community in its colour: above the dot, or below it at the top edge.
     const top = p.y - p.r - 21
-    const y = top < 11 ? p.y + p.r + 14 : top
+    // Above the dot it sits 4px higher still, short of the picture's top edge.
+    const y = top < 11 ? p.y + p.r + 14 : Math.max(11, top - 4)
     const one =
       `<g class="n"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(6, p.r + 2).toFixed(1)}" fill="transparent" stroke="${color(o.group)}"/>` +
       `<text y="${y.toFixed(1)}" ${shown} fill="#ffffff"><tspan x="${held(p.x, said)}">${esc(said)}</tspan><tspan x="${held(p.x, o.community, 3.5)}" dy="16" font-size="13.5" font-weight="700" fill="${color(o.group)}">${esc(o.community)}</tspan></text></g>`
