@@ -6,7 +6,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and 
 ### Changed
 - The count on the Graphify box ends with **folder** or **session**, naming the graph shown.
 - The count stands 2px further right, a little nearer the button beside it.
-- While a graph is showing, neither build button is shown. A build still running keeps its button.
+- While a graph is showing, neither build button is shown. A build still running, or one that failed, keeps its button.
 
 ### Fixed
 - The graph preview is centred between the box's borders at every pane width. It sat further right the wider the pane.
