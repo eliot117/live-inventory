@@ -312,6 +312,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(runs.flat().some(a => /graph-a[\\/]graphify-out[\\/]graph\.html$/.test(a)), 'opens that graph').toBe(true)
     expect(files[SW], 'nothing shared with other chats').toBeUndefined()
 
+    expect(await box('path session'), 'shortcut').toMatch(/vault\/graphify-session\/graphify-out/)
     expect(await box('path nowhere'), 'missing folder').toMatch(/No graph is there yet/)
     await clock.settle()
     expect(await ui.find({ key: 'graph-open' }), 'no Open').toBeUndefined()
@@ -1084,3 +1085,12 @@ test('the fold arrow stands further from the count, except in the to-do box', ()
   expect(arrowInset('graph', 'Graphify', '17', 480), 'Graphify unchanged').toBe(8 + 2 * 8.5 + 6 + 12)
 })
 
+test('a folder with no graph of its own shows the session graph', { timeoutMs: 30000 }, async ($, on) => {
+  const text = JSON.stringify({ nodes: [{ id: 'a' }, { id: 'b' }], links: [{ source: 'a', target: 'b' }] })
+  const clock = setup(on, { '/Users/test/vault/graphify-session/graphify-out/graph.json': text }, [], [])
+  on('fs.stat', async () => ({ value: { size: text.length, mtimeMs: 7, kind: 'file', isLink: false } }) as never)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'terminal', isInteractive: true } as never)
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
+  expect(await ui.find({ text: /2 nodes . 1 link/ }), 'drawn from graphify-session').toBeDefined()
+})

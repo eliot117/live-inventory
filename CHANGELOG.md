@@ -2,6 +2,11 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.26.0] - 2026-12-24
+### Added
+- A folder with no graph of its own shows the one `/graphify session` built in `graphify-session/`.
+- `/graphify-box path session` picks that graph.
+
 ## [0.25.1] - 2026-12-24
 ### Changed
 - Community titles in the graph preview are a little bigger.

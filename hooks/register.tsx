@@ -489,7 +489,16 @@ async function readModel($: EngineInterface, id: string) {
 }
 
 /** The graphify-out this chat shows: in the folder it chose, else in its own. */
-const graphOut = async ($: EngineInterface) => `${(await read($, graphDirAtom)) || slashes(await $.session.cwd())}/graphify-out`
+async function graphOut($: EngineInterface): Promise<string> {
+  const chosen = await read($, graphDirAtom)
+  if (chosen) return `${chosen}/graphify-out`
+  // The folder's own graph; where there is none, the one `/graphify session` builds beside it.
+  const cwd = slashes(await $.session.cwd())
+  const own = `${cwd}/graphify-out`
+  if (await $.fs.exists(`${own}/graph.json`)) return own
+  const session = `${cwd}/graphify-session/graphify-out`
+  return (await $.fs.exists(`${session}/graph.json`)) ? session : own
+}
 const graphHtmlPath = async ($: EngineInterface) => `${await graphOut($)}/graph.html`
 
 /** A typed folder as a full path. Takes quotes, `~`, a path from the chat's folder, or the graphify-out itself. */
@@ -510,7 +519,7 @@ async function fullFolder($: EngineInterface, typed: string) {
 async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
   const now = await read($, graphDirAtom)
   if (!typed) return now ? `This chat shows the graph in ${now}/graphify-out. Clear it with /graphify-box path clear.` : "This chat shows the graph of its own folder. Choose another with /graphify-box path <folder>."
-  const dir = typed === 'clear' ? '' : await fullFolder($, typed)
+  const dir = typed === 'clear' ? '' : await fullFolder($, typed === 'session' ? 'graphify-session' : typed)
   // Kept with the conversation: a resume brings it back, and no other chat sees it.
   await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
   await update($, graphAtom, () => NO_GRAPH)
