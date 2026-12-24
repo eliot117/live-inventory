@@ -2,6 +2,15 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.24.0] - 2026-12-24
+### Added
+- Taller and Shorter under the graph preview. The height is kept for every chat.
+
+### Changed
+- The graph preview draws every node and link (up to 5,000 and 12,000), not the 150 most connected.
+- The box grows with the size of the graph, and dots spread across it.
+- In a large graph the lights along the links are thinned or left off, and hover names cover the most connected nodes, to fit what one picture can hold.
+
 ## [0.23.5] - 2026-12-24
 ### Changed
 - In a graph with five or more communities, the one with the most links to the others is drawn in the middle, with the rest round it.

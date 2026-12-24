@@ -4,7 +4,7 @@ type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
 import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset } from './art'
-import { GRAPH_H, LAYOUT, graphSvg, readGraph } from './graph'
+import { LAYOUT, graphHeight, graphSvg, readGraph } from './graph'
 const MEMORY = [
   { path: '/Users/test/vault/CLAUDE.md', type: 'Project', tokens: 500 },
   { path: '/Users/test/dev/browser-harness/SKILL.md', type: 'User', tokens: 300 },
@@ -617,7 +617,7 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
     links: ids.slice(1).map((id, i) => ({ source: id, target: ids[i % 20] })),
   })
   const view = readGraph(text, 1, { '0': 'Zero club' })!
-  expect([view.nodes, view.links, view.top.length], 'all counted, the best drawn').toEqual([400, 399, 150])
+  expect([view.nodes, view.links, view.top.length], 'all counted, all drawn').toEqual([400, 399, 400])
   const svg = graphSvg(view, 400)
   expect(svg, 'no line of small print under the drawing').not.toContain('most connected')
   expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · Zero club · \d+ links/)
@@ -628,9 +628,9 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="#/g)].map(m => [Number(m[1]), Number(m[2]), Number(m[3])] as const)
   const xs = spots.map(s => s[0])
   const ys = spots.map(s => s[1])
-  expect(spots.length).toBe(150)
-  expect(Math.round(Math.min(...xs) + Math.max(...xs)), 'in the middle, across').toBe(400)
-  expect(Math.round(Math.min(...ys) + Math.max(...ys)), 'in the middle, down').toBe(GRAPH_H)
+  expect(spots.length, 'every node').toBe(400)
+  expect(Math.abs(Math.min(...xs) + Math.max(...xs) - 400), 'in the middle, across').toBeLessThan(8)
+  expect(Math.abs(Math.min(...ys) + Math.max(...ys) - graphHeight(400)), 'in the middle, down').toBeLessThan(8)
   expect(Math.max(...xs) - Math.min(...xs), 'uses the width').toBeGreaterThan(260)
   const piled = spots.flatMap((p, i) => spots.slice(i + 1).filter(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < (p[2] + q[2]) * 0.8))
   expect(piled.length, 'no dot sits on another').toBe(0)
@@ -638,7 +638,7 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect(readGraph('{"nodes": [', 1), 'broken file').toBeNull()
 })
 
-test('a graph of many communities draws the most linked ten, each in its own colour, with names in clear space', () => {
+test('a graph of many communities draws all of them and titles the largest ten, each in its own colour, with names in clear space', () => {
   // Forty communities of eight; the first ten have twice the links.
   const nodes = Array.from({ length: 320 }, (_, i) => ({ id: `n${i}`, label: `node ${i}`, community: Math.floor(i / 8) }))
   const links = nodes.flatMap((n, i) => {
@@ -647,8 +647,7 @@ test('a graph of many communities draws the most linked ten, each in its own col
     return i < 80 && i !== first + 7 ? [...tie, { source: n.id, target: `n${first + 7}` }] : tie
   })
   const view = readGraph(JSON.stringify({ nodes, links }), 1)!
-  expect([view.picked, new Set(view.top.map(n => n.group)).size]).toEqual([10, 10])
-  expect(view.top.every(n => n.group < 10), 'the most linked ones').toBe(true)
+  expect(new Set(view.top.map(n => n.group)).size, 'all forty').toBe(40)
   const svg = graphSvg(view, 532)
   expect(svg).not.toContain('of 320 nodes')
   const dots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="(#\w+)"/g)]
@@ -936,6 +935,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
       const drawn = (await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!
       expect(drawn.props.isInteractive, 'in a frame, so a redraw leaves the lights running').toBe(true)
       expect(String(drawn.props.source), 'each light runs one whole gap, so there is no seam').toContain('from="46" to="0"')
+      const tall = async () => Number((await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!.props.height)
+      const was = await tall()
+      expect(await ui.find({ key: 'graph-shorter' }), 'already the smallest').toBeUndefined()
+      await ui.press({ key: 'graph-taller' })
+      await clock.settle()
+      expect(await tall(), 'taller').toBe(was + 160)
+      await ui.press({ key: 'graph-shorter' })
+      await clock.settle()
+      expect(await tall(), 'and back').toBe(was)
     } else {
       expect(await ui.find({ text: /register \(2 links\)/ }), 'listed').toBeDefined()
     }

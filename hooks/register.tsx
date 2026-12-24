@@ -6,7 +6,7 @@ import type { CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan,
 import type { GraphView } from '../types'
 import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
-import { GRAPH_H, LAYOUT, MAX_GRAPH_BYTES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
+import { GRAPH_H, graphHeight, LAYOUT, MAX_GRAPH_BYTES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
 import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
 import { NEEDS_YOU, isTestCommand, kindOf, petPose, poseExpires, type PetInput } from './pet'
@@ -63,6 +63,9 @@ const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
 const graphBoxAtom = atom({ plugin: 'live-inventory', key: 'graphBox' } as const, true)
 const graphHtmlAtom = atom({ plugin: 'live-inventory', key: 'graphHtml' } as const, false)
 const graphDirAtom = atom({ plugin: 'live-inventory', key: 'graphDir' } as const, '')
+// How much taller or shorter than its own height the graph is drawn, for every chat.
+const graphTallAtom = atom({ plugin: 'live-inventory', key: 'graphTall' } as const, 0)
+const TALL_STEP = 160
 // Sections the person closed, and the first context file row shown. Kept per chat in $.state.
 const hooksAtom = atom({ plugin: 'live-inventory', key: 'hooks' } as const, NO_HOOKS)
 const foldedAtom = atom({ plugin: 'live-inventory', key: 'folded' } as const, [] as string[])
@@ -546,6 +549,18 @@ async function readWhole($: EngineInterface, path: string, size: number) {
     for (let i = 0; i < raw.length; i += 1) bytes[offset + i] = raw.charCodeAt(i)
   }
   return new TextDecoder().decode(bytes)
+}
+
+/** Taller and Shorter: kept for every chat. Never shorter than the smallest box. */
+async function resizeGraph($: EngineInterface, way: 1 | -1) {
+  const own = graphHeight((await read($, graphAtom)).top.length)
+  const tall = Math.max(GRAPH_H - own, (await read($, graphTallAtom)) + way * TALL_STEP)
+  await update($, graphTallAtom, () => tall)
+  try {
+    await $.store.set('graphTall', tall)
+  } catch (err) {
+    await logError($, 'save graph height', err)
+  }
 }
 
 /** Community names graphify wrote beside the graph, by number. None is fine. */
@@ -1101,6 +1116,12 @@ export const register: Register = on => {
     graphBox = undefined
     await $.command.register({ name: 'inventory', description: 'Show the to-do list, files, connectors, plugins, skills and commands of this chat', immediate: true })
     await $.command.register({ name: GRAPH_BOX_COMMAND, description: 'Turn the Graphify box off or on; "path <folder>" picks the graph this chat shows', immediate: true })
+    try {
+      const tall = Number(await $.store.get('graphTall')) || 0
+      await update($, graphTallAtom, () => tall)
+    } catch (err) {
+      await logError($, 'graph height', err)
+    }
     await readSwitch($)
     await keepOpen($)
     if (!switchTimer)
@@ -1279,6 +1300,16 @@ export const register: Register = on => {
     $.ui.toast('Graphify box hidden. Type /graphify-box to bring it back.')
     return { element: e.element }
   })
+  on('ui.press', { plugin: 'live-inventory', element: 'graph-taller' }, async ($, e) => {
+    await resizeGraph($, 1)
+    return { element: e.element }
+  })
+
+  on('ui.press', { plugin: 'live-inventory', element: 'graph-shorter' }, async ($, e) => {
+    await resizeGraph($, -1)
+    return { element: e.element }
+  })
+
   on('ui.press', { plugin: 'live-inventory', element: 'graph-open' }, async ($, e) => {
     await openGraphHtml($)
     return { element: e.element }
@@ -1729,6 +1760,7 @@ export const register: Register = on => {
 
     const graph = await read($, graphAtom)
     const graphDir = await read($, graphDirAtom)
+    const graphTall = graphHeight(graph.top.length, await read($, graphTallAtom))
     const showGraph = await read($, graphBoxAtom)
     const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
     const graphBody = [
@@ -1736,10 +1768,16 @@ export const register: Register = on => {
         empty('big', 'The graph for this folder is too large to draw here (over 24 MB).')
       ) : graph.mtime ? (
         Svg && graph.layout === LAYOUT ? (
+          [
           // Across the box's whole inside, past the body's indent, so it sits in the middle.
           <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4} marginLeft={-1} flexShrink={0}>
-            <Svg {...spin('graph', graphSvg(graph, graphPx), clockNow)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={GRAPH_H} />
-          </Box>
+            <Svg {...spin('graph', graphSvg(graph, graphPx, graphTall), clockNow)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={graphTall} />
+          </Box>,
+          <Box key="size" flexDirection="row" justifyContent="center" gap={1} width={width - 4} marginLeft={-1} flexShrink={0}>
+            {titleButton('graph-taller', 'Taller')}
+            {graphTall > GRAPH_H ? titleButton('graph-shorter', 'Shorter') : null}
+          </Box>,
+          ]
         ) : (
           graph.top.slice(0, 8).map((n, i) => <Text key={`g:${i}:${n.label}`} wrap="truncate-end">{`⬡ ${n.label} (${plural(n.degree, 'link')})`}</Text>)
         )

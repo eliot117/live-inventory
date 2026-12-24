@@ -145,6 +145,8 @@ declare module 'claude-code' {
       graphHtml: boolean
       /** The folder this chat chose with `/graphify-box path`; empty for the chat's own folder. */
       graphDir: string
+      /** Pixels added to the graph's own height with Taller, or taken with Shorter. */
+      graphTall: number
       /** Which hooks ran in this chat, from its transcript. */
       hooks: Hooks
       /** The chat's name in the sidebar; '' until it has one. */
@@ -190,8 +192,6 @@ export type GraphView = {
   mtime: number
   /** Which version of the drawing worked the positions out. */
   layout?: number
-  /** How many communities the drawn nodes were taken from, when not from all of them. */
-  picked?: number
   /** The file is there but too large to draw. */
   tooBig?: boolean
 }

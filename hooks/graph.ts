@@ -7,16 +7,20 @@ export const NO_GRAPH: GraphView = { nodes: 0, links: 0, top: [], edges: [], mti
 export const MAX_GRAPH_BYTES = 24 * 1024 * 1024
 export const READ_BYTES = 4 * 1024 * 1024
 /** The most nodes and links drawn: the best connected, so a large graph stays quick. */
-const SHOWN = 150
+// The most that one Svg can carry: every node and link up to here is drawn.
+const MOST_NODES = 5000
 // With fewer communities than this, none of them is "in the middle".
 const MIDDLE_FROM = 5
 // And the groups round the middle one are drawn in toward it by this much.
 const DRAW_IN = 0.86
-const SHOWN_LINKS = 900
+// The most the drawing is opened out to use the box.
+const FILL = 1.4
+const MOST_LINKS = 12000
+const SVG_MOST = 131072
 /** How tight each cluster is drawn about its middle: the room this frees is where the titles go. */
 const GATHER = 0.84
 /** Raise when the drawing changes, so a picture kept from an older version is worked out again. */
-export const LAYOUT = 6
+export const LAYOUT = 7
 /** From one light on a link to the next, in pixels. */
 const GLOW = 46
 // The colours of graphify's own graph.html, one per community.
@@ -151,7 +155,7 @@ function layout(groups: number[], edges: Array<[number, number]>): Array<[number
     for (let c = 0; c < count; c += 1) {
       // Pulled in harder from above and below than from the sides: the box is wide.
       cx[c]! -= cx[c]! * 0.006 * cool
-      cy[c]! -= cy[c]! * 0.11 * cool
+      cy[c]! -= cy[c]! * 0.04 * cool
     }
     if (hub !== undefined) surround(cx, cy)
     // No two clusters on top of each other. The smaller one gives way.
@@ -194,26 +198,7 @@ function layout(groups: number[], edges: Array<[number, number]>): Array<[number
   return groups.map((_, i) => [round(cx[of[i]!]! + inside[of[i]!]![local[i]!]![0]), round(cy[of[i]!]! + inside[of[i]!]![local[i]!]![1])])
 }
 
-/**
- * Which nodes to draw. A large graph's best connected nodes can come from dozens of communities, which reads as confetti,
- * so only the most linked communities are drawn: as many as there are colours, none taking more than its share.
- */
-function choose<T extends { group: number; degree: number }>(ranked: T[]) {
-  const weight = new Map<number, number>()
-  for (const n of ranked) weight.set(n.group, (weight.get(n.group) ?? 0) + n.degree)
-  if (ranked.length <= SHOWN || weight.size <= COLORS.length) return { best: ranked.slice(0, SHOWN), picked: 0 }
-  const groups = new Set([...weight].sort((a, b) => b[1] - a[1]).slice(0, COLORS.length).map(([group]) => group))
-  const share = Math.ceil((SHOWN / groups.size) * 1.8)
-  const had = new Map<number, number>()
-  const best = ranked.filter(n => {
-    if (!groups.has(n.group) || (had.get(n.group) ?? 0) >= share) return false
-    had.set(n.group, (had.get(n.group) ?? 0) + 1)
-    return true
-  })
-  return { best: best.slice(0, SHOWN), picked: groups.size }
-}
-
-/** The best connected nodes of a node-link graph, the links among them and where each sits. Null when it is not a graph. */
+/** A node-link graph's nodes, the links among them and where each sits. Null when it is not a graph. */
 export function readGraph(text: string, mtime: number, names: Record<string, string> = {}): GraphView | null {
   let json: { nodes?: unknown; links?: unknown; edges?: unknown }
   try {
@@ -238,11 +223,7 @@ export function readGraph(text: string, mtime: number, names: Record<string, str
       return { id, label: String(n?.label ?? n?.id ?? '').slice(0, 40), group, community, degree: degree.get(id) ?? 0 }
     })
     .sort((a, b) => b.degree - a.degree)
-  const { best, picked } = choose(all)
-  // A node with no link among those drawn floats far out and pushes the rest off centre.
-  const chosen = new Set(best.map(n => n.id))
-  const joined = new Set(links.filter(([a, b]) => a !== b && chosen.has(a) && chosen.has(b)).flat())
-  const shown = joined.size ? best.filter(n => joined.has(n.id)) : best
+  const shown = all.slice(0, MOST_NODES)
   const at = new Map(shown.map((n, i) => [n.id, i]))
   const edges = new Map<string, [number, number]>()
   for (const [a, b] of links) {
@@ -250,7 +231,7 @@ export function readGraph(text: string, mtime: number, names: Record<string, str
     const j = at.get(b)
     if (i !== undefined && j !== undefined && i !== j) edges.set(`${Math.min(i, j)}-${Math.max(i, j)}`, [i, j])
   }
-  const kept = [...edges.values()].slice(0, SHOWN_LINKS)
+  const kept = [...edges.values()].slice(0, MOST_LINKS)
   const spots = layout(shown.map(n => n.group), kept)
   return {
     nodes: nodes.length,
@@ -259,11 +240,13 @@ export function readGraph(text: string, mtime: number, names: Record<string, str
     edges: kept,
     mtime,
     layout: LAYOUT,
-    picked,
   }
 }
 
-export const GRAPH_H = 240
+export const GRAPH_H = 260
+
+/** How tall the drawing is: more nodes, more room, plus what was added or taken with Taller and Shorter. */
+export const graphHeight = (nodes: number, extra = 0) => Math.max(GRAPH_H, Math.max(GRAPH_H, Math.min(900, Math.round(Math.sqrt(nodes) * 24))) + extra)
 const PAD_X = 30
 const PAD_Y = 24
 /** How far one direction may be stretched past the other to use the room. */
@@ -283,41 +266,59 @@ const APART = 36
 type Spot = { x: number; y: number; r: number }
 
 /** Pushes dots off each other, then puts the drawing back exactly in the middle. */
-function apart(spots: Spot[], w: number) {
+function apart(spots: Spot[], w: number, h: number) {
+  const cell = Math.max(4, ...[spots.reduce((most, p) => Math.max(most, p.r), 0) * 2 + 2])
   for (let pass = 0; pass < 40; pass += 1) {
     let moved = false
-    for (let i = 0; i < spots.length; i += 1)
-      for (let j = i + 1; j < spots.length; j += 1) {
-        const p = spots[i]!
-        const q = spots[j]!
-        const need = p.r + q.r + 2
-        const ax = q.x - p.x
-        const ay = q.y - p.y
-        if (Math.abs(ax) >= need || Math.abs(ay) >= need) continue
-        const d = Math.hypot(ax, ay)
-        if (d >= need) continue
-        // Two dots in one place part along a direction of their own.
-        const ux = d ? ax / d : Math.cos(j * 2.399963)
-        const uy = d ? ay / d : Math.sin(j * 2.399963)
-        const by = (need - d) / 2
-        p.x -= ux * by
-        p.y -= uy * by
-        q.x += ux * by
-        q.y += uy * by
-        moved = true
-      }
+    const near = new Map<number, number[]>()
+    spots.forEach((p, i) => {
+      const key = Math.floor(p.x / cell) * 100000 + Math.floor(p.y / cell)
+      const held = near.get(key)
+      if (held) held.push(i)
+      else near.set(key, [i])
+    })
+    for (let i = 0; i < spots.length; i += 1) {
+      const p = spots[i]!
+      const gx = Math.floor(p.x / cell)
+      const gy = Math.floor(p.y / cell)
+      for (let ox = -1; ox <= 1; ox += 1)
+        for (let oy = -1; oy <= 1; oy += 1)
+          for (const j of near.get((gx + ox) * 100000 + gy + oy) ?? []) {
+            if (j <= i) continue
+            const q = spots[j]!
+            const need = p.r + q.r + 2
+            const ax = q.x - p.x
+            const ay = q.y - p.y
+            const d = Math.hypot(ax, ay)
+            if (d >= need) continue
+            // Two dots in one place part along a direction of their own.
+            const ux = d ? ax / d : Math.cos(j * 2.399963)
+            const uy = d ? ay / d : Math.sin(j * 2.399963)
+            const by = (need - d) / 2
+            p.x -= ux * by
+            p.y -= uy * by
+            q.x += ux * by
+            q.y += uy * by
+            moved = true
+          }
+    }
     for (const p of spots) {
       p.x = Math.min(w - PAD_X / 2, Math.max(PAD_X / 2, p.x))
-      p.y = Math.min(GRAPH_H - PAD_Y / 2, Math.max(PAD_Y / 2, p.y))
+      p.y = Math.min(h - PAD_Y / 2, Math.max(PAD_Y / 2, p.y))
     }
     if (!moved) break
   }
   if (!spots.length) return
-  const shiftX = (w - Math.min(...spots.map(p => p.x - p.r)) - Math.max(...spots.map(p => p.x + p.r))) / 2
-  const shiftY = (GRAPH_H - Math.min(...spots.map(p => p.y - p.r)) - Math.max(...spots.map(p => p.y + p.r))) / 2
+  let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity]
   for (const p of spots) {
-    p.x += shiftX
-    p.y += shiftY
+    left = Math.min(left, p.x - p.r)
+    right = Math.max(right, p.x + p.r)
+    top = Math.min(top, p.y - p.r)
+    bottom = Math.max(bottom, p.y + p.r)
+  }
+  for (const p of spots) {
+    p.x += (w - left - right) / 2
+    p.y += (h - top - bottom) / 2
   }
 }
 
@@ -346,13 +347,13 @@ type Title = { group: number; text: string; x: number; y: number; wide: number; 
 /**
  * A title beside each community: never on another title, on no dot wherever there is room, and across as few links as can be.
  */
-function titlesFor(view: GraphView, spots: Spot[], w: number, twice = false): Title[] {
+function titlesFor(view: GraphView, spots: Spot[], w: number, h: number, twice = false): Title[] {
   const members = new Map<number, number[]>()
   view.top.forEach((n, i) => members.set(n.group, [...(members.get(n.group) ?? []), i]))
   const lines = view.edges.map(([a, b]) => [spots[a]!.x, spots[a]!.y, spots[b]!.x, spots[b]!.y] as const)
   const placed: Title[] = []
   // The smallest first: they have the fewest places that still read as theirs.
-  const clusters = [...members].sort((a, b) => b[1].length - a[1].length).slice(0, COLORS.length).reverse()
+  const clusters = [...members].sort((a, b) => b[1].length - a[1].length).filter(([, ids]) => ids.length > 2).slice(0, COLORS.length).reverse()
   // Twice round: the second time each title is placed again knowing where all the others are.
   for (const [group, ids] of twice ? [...clusters, ...clusters] : clusters) {
     const old = placed.findIndex(o => o.group === group)
@@ -363,55 +364,62 @@ function titlesFor(view: GraphView, spots: Spot[], w: number, twice = false): Ti
     const own = ids.map(i => spots[i]!)
     const mx = own.reduce((sum, p) => sum + p.x, 0) / own.length
     const my = own.reduce((sum, p) => sum + p.y, 0) / own.length
-    const out = Math.hypot(mx - w / 2, my - GRAPH_H / 2) || 1
+    const out = Math.hypot(mx - w / 2, my - h / 2) || 1
     const ox = (mx - w / 2) / out
-    const oy = (my - GRAPH_H / 2) / out
-    const reach = 36
-    const left = Math.max(1, Math.min(...own.map(p => p.x)) - wide - reach)
-    const right = Math.min(w - wide - 1, Math.max(...own.map(p => p.x)) + reach)
-    const top = Math.max(1, Math.min(...own.map(p => p.y)) - TITLE - reach)
-    const bottom = Math.min(GRAPH_H - TITLE - 1, Math.max(...own.map(p => p.y)) + reach)
-    let best: { x: number; y: number; cost: number; beside?: number } | null = null
-    // Only links that reach the searched patch can cross a title put there.
-    const close = lines.filter(([x0, y0, x1, y1]) => Math.max(x0, x1) >= left && Math.min(x0, x1) <= right + wide && Math.max(y0, y1) >= top && Math.min(y0, y1) <= bottom + TITLE)
-    for (let y = top; y <= bottom; y += 6)
-      for (let x = left; x <= right; x += 6) {
-        if (placed.some(o => x < o.x + o.wide + 3 && x + wide + 3 > o.x && y < o.y + TITLE && y + TITLE > o.y)) continue
-        let near = Infinity
-        let next = Infinity
-        let covered = 0
-        let shadow = Infinity
-        let under = group
-        for (let i = 0; i < spots.length; i += 1) {
-          const p = spots[i]!
-          const ax = p.x < x ? x - p.x : p.x > x + wide ? p.x - x - wide : 0
-          const ay = p.y < y ? y - p.y : p.y > y + TITLE ? p.y - y - TITLE : 0
-          const far = Math.sqrt(ax * ax + ay * ay) - p.r
-          if (far < 1) covered += 1
-          if (view.top[i]!.group === group) near = Math.min(near, far)
-          else {
-            next = Math.min(next, far)
-            if (ax - p.r < 6 && ay - p.r < shadow) {
-              shadow = ay - p.r
-              under = view.top[i]!.group
+    const oy = (my - h / 2) / out
+    let best = null as { x: number; y: number; cost: number; beside?: number } | null
+    // Close by first; further out only where every place close by would cover a dot.
+    for (const reach of [36, 100]) {
+      const left = Math.max(1, Math.min(...own.map(p => p.x)) - wide - reach)
+      const right = Math.min(w - wide - 1, Math.max(...own.map(p => p.x)) + reach)
+      const top = Math.max(1, Math.min(...own.map(p => p.y)) - TITLE - reach)
+      const bottom = Math.min(h - TITLE - 1, Math.max(...own.map(p => p.y)) + reach)
+      // Only links that reach the searched patch can cross a title put there.
+      const close = lines.filter(([x0, y0, x1, y1]) => Math.max(x0, x1) >= left && Math.min(x0, x1) <= right + wide && Math.max(y0, y1) >= top && Math.min(y0, y1) <= bottom + TITLE)
+      const around = spots.map((_, i) => i).filter(i => spots[i]!.x > left - 60 && spots[i]!.x < right + wide + 60 && spots[i]!.y > top - 60 && spots[i]!.y < bottom + TITLE + 60)
+      const every = spots.length > 400 ? 12 : 6
+      for (let y = top; y <= bottom; y += every)
+        for (let x = left; x <= right; x += every) {
+          if (placed.some(o => x < o.x + o.wide + 3 && x + wide + 3 > o.x && y < o.y + TITLE && y + TITLE > o.y)) continue
+          let near = Infinity
+          let next = Infinity
+          let covered = 0
+          let shadow = Infinity
+          let under = group
+          for (const i of around) {
+            const p = spots[i]!
+            const ax = p.x < x ? x - p.x : p.x > x + wide ? p.x - x - wide : 0
+            const ay = p.y < y ? y - p.y : p.y > y + TITLE ? p.y - y - TITLE : 0
+            const far = Math.sqrt(ax * ax + ay * ay) - p.r
+            if (far < 1) covered += 1
+            if (best && covered * 1000 > best.cost) break
+            if (view.top[i]!.group === group) near = Math.min(near, far)
+            else {
+              next = Math.min(next, far)
+              if (ax - p.r < 6 && ay - p.r < shadow) {
+                shadow = ay - p.r
+                under = view.top[i]!.group
+              }
             }
           }
+          if (best && covered * 1000 > best.cost) continue
+          // A title nearer another community than its own would be read as that one's.
+          let cost = covered * 1000 + (next < near + 10 ? 160 : 0) + near * 4.5 + (shadow < SHADOW ? 300 + (SHADOW - shadow) * 12 : 0)
+          // 0 on the side facing out of the drawing, up to twice this on the side facing in.
+          const tx = x + wide / 2 - mx
+          const ty = y + TITLE / 2 - my
+          cost += (1 - (tx * ox + ty * oy) / (Math.hypot(tx, ty) || 1)) * OUTWARD
+          for (const o of placed) {
+            const gap = Math.hypot(Math.max(o.x - x - wide, x - o.x - o.wide, 0), Math.max(Math.abs(o.y - y) - TITLE, 0))
+            if (gap < APART) cost += (APART - gap) * 4
+          }
+          // Links are counted last, only for a place that could still win.
+          if (best && cost >= best.cost) continue
+          const total = cost + crossings(close, x, y, x + wide, y + TITLE) * 3
+          if (!best || total < best.cost) best = { x, y, cost: total, beside: shadow < SHADOW ? under : undefined }
         }
-        // A title nearer another community than its own would be read as that one's.
-        let cost = covered * 1000 + (next < near + 10 ? 160 : 0) + near * 4.5 + (shadow < SHADOW ? 300 + (SHADOW - shadow) * 12 : 0)
-        // 0 on the side facing out of the drawing, up to twice this on the side facing in.
-        const tx = x + wide / 2 - mx
-        const ty = y + TITLE / 2 - my
-        cost += (1 - (tx * ox + ty * oy) / (Math.hypot(tx, ty) || 1)) * OUTWARD
-        for (const o of placed) {
-          const gap = Math.hypot(Math.max(o.x - x - wide, x - o.x - o.wide, 0), Math.max(Math.abs(o.y - y) - TITLE, 0))
-          if (gap < APART) cost += (APART - gap) * 4
-        }
-        // Links are counted last, only for a place that could still win.
-        if (best && cost >= best.cost) continue
-        const total = cost + crossings(close, x, y, x + wide, y + TITLE) * 3
-        if (!best || total < best.cost) best = { x, y, cost: total, beside: shadow < SHADOW ? under : undefined }
-      }
+      if (best && best.cost < 1000) break
+    }
     if (best) placed.push({ group, text, x: best.x, y: best.y, wide, beside: best.beside })
   }
   return placed
@@ -423,10 +431,10 @@ let last: { key: string; svg: string } | null = null
  * Places the titles. Where one can only sit above or below another community, just those two are eased apart and it is
  * placed again, so the rest of the drawing keeps its own spacing. The clearest round is kept.
  */
-function clearTitles(view: GraphView, spots: Spot[], w: number): Title[] {
+function clearTitles(view: GraphView, spots: Spot[], w: number, h: number): Title[] {
   let kept: { titles: Title[]; at: Array<[number, number]>; bad: number } | null = null
-  for (let round = 0; round < NUDGES; round += 1) {
-    const titles = titlesFor(view, spots, w)
+  for (let round = 0; round < (spots.length > 300 ? 1 : NUDGES); round += 1) {
+    const titles = titlesFor(view, spots, w, h)
     const bad = titles.filter(o => o.beside !== undefined)
     if (!kept || bad.length < kept.bad) kept = { titles, at: spots.map(p => [p.x, p.y]), bad: bad.length }
     if (!bad.length) break
@@ -443,117 +451,182 @@ function clearTitles(view: GraphView, spots: Spot[], w: number): Title[] {
           p.y += (ay / d) * way * NUDGE
         }
     }
-    apart(spots, w)
+    apart(spots, w, h)
   }
   kept!.at.forEach(([x, y], i) => Object.assign(spots[i]!, { x, y }))
   // Placed once more knowing where all the others are, unless that leaves more of them beside another community.
-  const again = titlesFor(view, spots, w, true)
+  if (spots.length > 300) return kept!.titles
+  const again = titlesFor(view, spots, w, h, true)
   return again.filter(o => o.beside !== undefined).length > kept!.bad ? kept!.titles : again
 }
 
-/** The graph fitted to the box, a title by each community. Pointing at a node shows its name. */
-export function graphSvg(view: GraphView, width: number): string {
+/**
+ * Links as trails: a link that starts where the last one ended adds only its step, so thousands fit in one Svg.
+ * With `oneWay` each is walked from source to target, the way the lights travel; without, either way, for longer trails.
+ */
+function trails(spots: Spot[], edges: Array<[number, number]>, oneWay: boolean): string {
+  const ends = new Map<number, number[]>()
+  const spare = new Map<number, number>()
+  const hold = (at: number, edge: number) => {
+    const held = ends.get(at)
+    if (held) held.push(edge)
+    else ends.set(at, [edge])
+  }
+  edges.forEach(([a, b], i) => {
+    hold(a, i)
+    if (!oneWay) hold(b, i)
+    spare.set(a, (spare.get(a) ?? 0) + 1)
+    spare.set(b, (spare.get(b) ?? 0) - 1)
+  })
+  const used = new Uint8Array(edges.length)
+  const take = (at: number): number | undefined => {
+    const held = ends.get(at)
+    while (held?.length) {
+      const i = held.pop()!
+      if (used[i]) continue
+      used[i] = 1
+      return edges[i]![0] === at ? edges[i]![1] : edges[i]![0]
+    }
+    return undefined
+  }
+  const pair = (x: number, y: number) => `${x}${y < 0 ? '' : ' '}${y}`
+  let d = ''
+  let last: Spot | undefined
+  // Starts where more links leave than arrive come first: the trails from them run longest.
+  for (const start of [...ends.keys()].sort((a, b) => (spare.get(b) ?? 0) - (spare.get(a) ?? 0)))
+    for (let to = take(start); to !== undefined; to = take(start)) {
+      let at = start
+      d += last ? `m${pair(spots[at]!.x - last.x, spots[at]!.y - last.y)}l` : `M${pair(spots[at]!.x, spots[at]!.y)}l`
+      for (let steps = 0; to !== undefined; steps += 1) {
+        const dx = spots[to]!.x - spots[at]!.x
+        const step = pair(dx, spots[to]!.y - spots[at]!.y)
+        d += steps && dx >= 0 ? ` ${step}` : step
+        at = to
+        to = take(at)
+      }
+      last = spots[at]!
+    }
+  return d
+}
+
+/** The whole graph fitted to the box, a title by each large community. Pointing at a node shows its name. */
+export function graphSvg(view: GraphView, width: number, height = graphHeight(view.top.length)): string {
   // The pane is drawn often and the graph seldom changes, so the last drawing is kept.
-  const key = JSON.stringify([width, view])
-  if (last?.key !== key) last = { key, svg: drawGraph(view, width) }
+  const key = JSON.stringify([width, height, view])
+  if (last?.key !== key) last = { key, svg: drawGraph(view, width, height) }
   return last.svg
 }
 
-function drawGraph(view: GraphView, width: number): string {
+function drawGraph(view: GraphView, width: number, height: number): string {
   const w = Math.max(220, Math.round(width))
-  const xs = view.top.map(n => n.x)
-  const ys = view.top.map(n => n.y)
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
-  const fitX = x1 > x0 ? (w - 2 * PAD_X) / (x1 - x0) : Infinity
-  const fitY = y1 > y0 ? (GRAPH_H - 2 * PAD_Y) / (y1 - y0) : Infinity
-  const fit = Math.min(fitX, fitY)
-  const scale = (own: number) => (Number.isFinite(fit) ? Math.min(own, fit * STRETCH) : 0)
-  const big = view.top.length > 40
-  const spots: Spot[] = view.top.map(n => ({
-    x: w / 2 + (n.x - (x0 + x1) / 2) * scale(fitX),
-    y: GRAPH_H / 2 + (n.y - (y0 + y1) / 2) * scale(fitY),
-    r: big ? Math.min(7, 2.2 + Math.sqrt(n.degree) / 2) : Math.min(11, 5 + Math.sqrt(n.degree)),
-  }))
-  // Each cluster is drawn in toward its own middle, leaving clear bands between them.
-  const span = (axis: 'x' | 'y') => [Math.min(...spots.map(p => p[axis])), Math.max(...spots.map(p => p[axis]))] as const
-  const before = { x: span('x'), y: span('y') }
-  for (const group of new Set(view.top.map(n => n.group))) {
-    const own = spots.filter((_, i) => view.top[i]!.group === group)
-    const mx = own.reduce((sum, p) => sum + p.x, 0) / own.length
-    const my = own.reduce((sum, p) => sum + p.y, 0) / own.length
-    for (const p of own) {
-      p.x = mx + (p.x - mx) * GATHER
-      p.y = my + (p.y - my) * GATHER
+  const h = Math.max(GRAPH_H, Math.round(height))
+  const n = view.top.length
+  const extent = (values: number[]) => values.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)] as const, [Infinity, -Infinity] as const)
+  const [x0, x1] = extent(view.top.map(o => o.x))
+  const [y0, y1] = extent(view.top.map(o => o.y))
+  const fitX = x1 > x0 ? (w - 2 * PAD_X) / (x1 - x0) : 0
+  const fitY = y1 > y0 ? (h - 2 * PAD_Y) / (y1 - y0) : 0
+  // Within a community both ways are scaled alike, so it keeps its shape, as large as the box lets it be.
+  const own = fitX && fitY ? Math.min(Math.sqrt(fitX * fitY), Math.min(fitX, fitY) * STRETCH) : fitX || fitY
+  const members = new Map<number, number[]>()
+  view.top.forEach((o, i) => {
+    const held = members.get(o.group)
+    if (held) held.push(i)
+    else members.set(o.group, [i])
+  })
+  const mean = (ids: number[], axis: 'x' | 'y') => ids.reduce((sum, i) => sum + view.top[i]![axis], 0) / ids.length
+  const groups = [...members].map(([group, ids]) => ({ group, ids, x: mean(ids, 'x'), y: mean(ids, 'y') }))
+  const hub = hubOf(view.top.map(o => o.group), view.edges)
+  const spots: Spot[] = new Array(n)
+  const base = Math.min(4.5, Math.max(1.3, Math.sqrt((w * h) / (n || 1)) / 7))
+  view.top.forEach((o, i) => (spots[i] = { x: 0, y: 0, r: Math.min(base * 2.4, base + (Math.sqrt(o.degree) * base) / 6) }))
+  for (const [axis, size, pad, fit, lo, hi] of [['x', w, PAD_X, fitX, x0, x1], ['y', h, PAD_Y, fitY, y0, y1]] as const) {
+    const [first, final] = extent(groups.map(g => g[axis]))
+    // The most linked community is the middle, where there is one; else the middle of them all.
+    const at = groups.find(g => g.group === hub)?.[axis] ?? (lo + hi) / 2
+    // Each side of the middle is opened out to its own edge, leaving room for the community that reaches it.
+    const reach = (far: number, over: number) => (Math.abs(far - at) > 1e-6 ? Math.max(0, size / 2 - pad - over * own * GATHER) / Math.abs(far - at) : fit)
+    const down = reach(first, first - lo)
+    const up = reach(final, hi - final)
+    for (const g of groups) {
+      const mid = size / 2 + (g[axis] - at) * (g[axis] < at ? down : up) * DRAW_IN
+      for (const i of g.ids) spots[i]![axis] = mid + (view.top[i]![axis] - g[axis]) * own * GATHER
     }
   }
-  // Then the whole is opened out to the width and height it had.
-  for (const axis of ['x', 'y'] as const) {
-    const [lo, hi] = span(axis)
-    const [from, to] = before[axis]
-    if (hi > lo) for (const p of spots) p[axis] = from + ((p[axis] - lo) / (hi - lo)) * (to - from)
+  // Then opened out about the middle until the farthest dot is near the edge: room to read, the middle unmoved.
+  for (const [axis, size, pad] of [['x', w, PAD_X], ['y', h, PAD_Y]] as const) {
+    const far = spots.reduce((most, p) => Math.max(most, Math.abs(p[axis] - size / 2)), 0)
+    const by = far ? Math.min(FILL, (size / 2 - pad) / far) : 1
+    if (by > 1) for (const p of spots) p[axis] = size / 2 + (p[axis] - size / 2) * by
   }
-  const hub = hubOf(view.top.map(n => n.group), view.edges)
-  if (hub !== undefined) {
-    const groups = [...new Set(view.top.map(n => n.group))].map(group => ({ group, own: spots.filter((_, i) => view.top[i]!.group === group) }))
-    for (const [axis, size, pad] of [['x', w, PAD_X], ['y', GRAPH_H, PAD_Y]] as const) {
-      const mids = groups.map(g => g.own.reduce((sum, p) => sum + p[axis], 0) / g.own.length)
-      const at = mids[groups.findIndex(g => g.group === hub)]!
-      const [lo, hi] = span(axis)
-      // Groups move whole, so their shapes hold: each side of the hub is opened out to its own edge.
-      const below = Math.min(...mids)
-      const above = Math.max(...mids)
-      const down = at > below ? (size / 2 - pad - (below - lo)) / (at - below) : 0
-      const up = above > at ? (size / 2 - pad - (hi - above)) / (above - at) : 0
-      groups.forEach((g, i) => {
-        const mid = mids[i]!
-        const by = size / 2 + (mid - at) * Math.max(0, mid < at ? down : up) * DRAW_IN - mid
-        for (const p of g.own) p[axis] += by
-      })
-    }
-  }
-  apart(spots, w)
-  const titles = clearTitles(view, spots, w)
-  // One colour per community, the one graphify's page gives it where no other drawn community has it.
+  apart(spots, w, h)
+  const titles = clearTitles(view, spots, w, h)
+  // One colour per community, the one graphify's page gives it where no larger community has it.
   const hue = new Map<number, string>()
-  for (const { group } of view.top) {
-    if (hue.has(group)) continue
-    const own = COLORS[Math.abs(group) % COLORS.length]!
+  for (const { group } of [...groups].sort((a, b) => b.ids.length - a.ids.length)) {
+    const mine = COLORS[Math.abs(group) % COLORS.length]!
     const used = new Set(hue.values())
-    hue.set(group, used.has(own) ? (COLORS.find(c => !used.has(c)) ?? own) : own)
+    hue.set(group, used.has(mine) ? (COLORS.find(c => !used.has(c)) ?? mine) : mine)
   }
   const color = (group: number) => hue.get(group)!
+  // A very large graph is drawn on a grid of two pixels: the numbers are shorter and all of it fits.
+  const q = view.edges.length + n > 6000 ? 2 : 1
+  const grid = spots.map(p => ({ x: Math.round(p.x / q), y: Math.round(p.y / q), r: p.r / q }))
+  const scaled = (body: string) => (q === 1 ? body : `<g transform="scale(${q})">${body}</g>`)
   // One path per colour keeps the picture small however many links there are. Links between communities stay faint.
-  const paths = new Map<string, { stroke: string; own: boolean; d: string }>()
+  const paths = new Map<string, { stroke: string; own: boolean; edges: Array<[number, number]> }>()
   for (const [a, b] of view.edges) {
-    const p = spots[a]
-    const q = spots[b]
-    if (!p || !q) continue
+    if (!grid[a] || !grid[b]) continue
     const stroke = color(view.top[a]!.group)
-    const own = view.top[a]!.group === view.top[b]!.group
-    const path = paths.get(`${own}${stroke}`) ?? { stroke, own, d: '' }
-    path.d += `M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${q.x.toFixed(1)} ${q.y.toFixed(1)}`
-    paths.set(`${own}${stroke}`, path)
+    const inside = view.top[a]!.group === view.top[b]!.group
+    const path = paths.get(`${inside}${stroke}`) ?? { stroke, own: inside, edges: [] }
+    path.edges.push([a, b])
+    paths.set(`${inside}${stroke}`, path)
   }
-  // The wide soft dash is left off a very large drawing: an Svg over 131,072 characters is refused.
-  const halo = [...paths.values()].reduce((sum, p) => sum + p.d.length, 0) < 20000
-  const lines = [...paths.values()]
-    .sort((a, b) => Number(a.own) - Number(b.own))
+  // So many links that no light would fit are walked either way: shorter still.
+  const oneWay = view.edges.length < 4000
+  const drawn = [...paths.values()].sort((a, b) => Number(a.own) - Number(b.own)).map(o => ({ ...o, d: trails(grid, o.edges, oneWay) }))
+  const long = drawn.reduce((sum, p) => sum + p.d.length, 0)
+  // The lights repeat every path, so a large graph does without the wide soft one, and a very large one without both.
+  const halo = long < 16000
+  const lit = long < 36000
+  // The more links there are, the finer and fainter each is, so they stay readable.
+  const fine = view.edges.length > 700 ? 0.7 : 1
+  const lines = drawn
     .map(({ stroke, own, d }) => {
       // Over each link, a soft light that travels from its source to its target: a wide faint dash under a fine one.
       // Both move one whole gap a turn, so the loop has no seam.
       const light = (wide: number, seen: number) =>
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="2 ${GLOW - 2}"><animate attributeName="stroke-dashoffset" from="${GLOW}" to="0" dur="${own ? 2.6 : 4.2}s" repeatCount="indefinite"/></path>`
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="${own ? 2.6 : 4.2}s" repeatCount="indefinite"/></path>`
       return (
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${own ? 1.1 : 0.8}" stroke-opacity="${own ? 0.65 : 0.28}"/>` +
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${((own ? 1.1 : 0.8) * fine) / q}" stroke-opacity="${(own ? 0.65 : 0.28) * fine}"/>` +
         (halo ? light(own ? 5 : 4, own ? 0.2 : 0.14) : '') +
-        light(own ? 2 : 1.6, own ? 0.9 : 0.6)
+        (lit ? light(own ? 2 : 1.6, own ? 0.9 : 0.6) : '')
       )
     })
     .join('')
   const font = 'font-family="-apple-system, Segoe UI, Arial, sans-serif"'
-  const dots = view.top
-    .map((n, i) => `<circle cx="${spots[i]!.x.toFixed(1)}" cy="${spots[i]!.y.toFixed(1)}" r="${spots[i]!.r.toFixed(1)}" fill="${color(n.group)}"/>`)
-    .join('')
+  let dots = ''
+  if (n <= 600) dots = view.top.map((o, i) => `<circle cx="${spots[i]!.x.toFixed(1)}" cy="${spots[i]!.y.toFixed(1)}" r="${spots[i]!.r.toFixed(1)}" fill="${color(o.group)}"/>`).join('')
+  else {
+    // Many dots: one path for each colour and size, a round-ended stroke of no length for each dot.
+    const alike = new Map<string, { stroke: string; wide: number; d: string; x: number; y: number }>()
+    // In order across the picture, each a short step from the last of its kind.
+    for (const i of view.top.map((_, i) => i).sort((a, b) => grid[a]!.x - grid[b]!.x || grid[a]!.y - grid[b]!.y)) {
+      const stroke = color(view.top[i]!.group)
+      const wide = Math.max(1, Math.round(spots[i]!.r * 2)) / q
+      const key = `${stroke}${wide}`
+      const held = alike.get(key)
+      const { x, y } = grid[i]!
+      if (!held) alike.set(key, { stroke, wide, d: `M${x} ${y}h0`, x, y })
+      else {
+        held.d += `m${x - held.x}${y < held.y ? '' : ' '}${y - held.y}h0`
+        held.x = x
+        held.y = y
+      }
+    }
+    dots = [...alike.values()].map(o => `<path d="${o.d}" stroke="${o.stroke}" stroke-width="${o.wide}" stroke-linecap="round"/>`).join('')
+  }
   // A title that could still be taken for a neighbour's, or sits away from its dots, is tied to the nearest of them.
   const tie = (o: Title) => {
     const ends = spots
@@ -574,19 +647,21 @@ function drawGraph(view: GraphView, width: number): string {
         `<text class="name" x="${(o.x + o.wide / 2).toFixed(1)}" y="${(o.y + 9.5).toFixed(1)}" text-anchor="middle" ${font} font-size="10.5" font-weight="600" fill="${color(o.group)}" stroke="#1f1e1d" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round">${esc(o.text)}</text>`,
     )
     .join('')
-  // Drawn last, so the name shown under the pointer is above everything. A wider unseen ring is easier to point at.
-  const hovers = view.top
-    .map((n, i) => {
-      const p = spots[i]!
-      const said = `${n.label} · ${n.community} · ${n.degree} links`
-      const half = Math.min(w / 2, said.length * 2.9)
-      const tx = Math.min(w - half, Math.max(half, p.x))
-      return (
-        `<g class="n"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(6, p.r + 2).toFixed(1)}" fill="transparent" stroke="${color(n.group)}"/>` +
-        `<text x="${tx.toFixed(1)}" y="${Math.max(11, p.y - p.r - 5).toFixed(1)}" text-anchor="middle" ${font} font-size="11" font-weight="600" fill="#ffffff" stroke="#1f1e1d" stroke-width="3" paint-order="stroke">${esc(said)}</text></g>`
-      )
-    })
-    .join('')
   const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}</style>'
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${GRAPH_H}" width="${w}" height="${GRAPH_H}">${style}${lines}${dots}${names}${hovers}</svg>`
+  const open = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${style}${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}`
+  // Drawn last, so the name shown under the pointer is above everything. A wider unseen ring is easier to point at.
+  let hovers = ''
+  for (let i = 0; i < n; i += 1) {
+    const o = view.top[i]!
+    const p = spots[i]!
+    const said = `${o.label} · ${o.community} · ${o.degree} links`
+    const half = Math.min(w / 2, said.length * 2.9)
+    const tx = Math.min(w - half, Math.max(half, p.x))
+    const one =
+      `<g class="n"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(6, p.r + 2).toFixed(1)}" fill="transparent" stroke="${color(o.group)}"/>` +
+      `<text x="${tx.toFixed(1)}" y="${Math.max(11, p.y - p.r - 5).toFixed(1)}" text-anchor="middle" ${font} font-size="11" font-weight="600" fill="#ffffff" stroke="#1f1e1d" stroke-width="3" paint-order="stroke">${esc(said)}</text></g>`
+    if (open.length + hovers.length + one.length + 6 > SVG_MOST) break
+    hovers += one
+  }
+  return `${open}${hovers}</svg>`
 }
