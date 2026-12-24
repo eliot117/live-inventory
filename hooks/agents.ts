@@ -199,7 +199,7 @@ export function treeSvg(rows: TreeRow[], width: number, band?: number): string {
       const color = r.kind === 'session' ? CLAY : AMBER
       const dash = r.kind === 'session' ? ' stroke-dasharray="4 4"' : ''
       // A working agent's line flows from parent to child.
-      const flow = r.working ? `<animate attributeName="stroke-dashoffset" from="16" to="0" dur="1.2s" repeatCount="indefinite"/>` : ''
+      const flow = r.working ? `<animate attributeName="stroke-dashoffset" from="16" to="0" dur="0.35s" repeatCount="indefinite"/>` : ''
       return `<path d="M${px} ${from}V${mid(i) - 8}Q${px} ${mid(i)} ${px + 8} ${mid(i)}H${left(r.depth)}" fill="none" stroke="${color}" stroke-width="2" stroke-opacity="0.75"${r.working ? ' stroke-dasharray="5 3"' : dash}>${flow}</path>`
     })
     .join('')

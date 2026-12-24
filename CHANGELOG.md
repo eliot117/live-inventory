@@ -2,6 +2,15 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.26.1] - 2026-12-24
+### Changed
+- **Open** on the Graphify box shows `graph.html` in a tab of the app's Browser pane when the graph is in the chat's own folder. Elsewhere, and in a terminal, it opens in your browser as before.
+- The lit boxes, spinners and link lights move about three times faster.
+- The Graphify count stands clear of the lit box's right edge.
+
+### Fixed
+- A chat that kept a graph from an earlier version no longer draws an empty pane after `/reload-plugins`. If the pane ever fails to draw, it says why.
+
 ## [0.26.0] - 2026-12-24
 ### Added
 - A folder with no graph of its own shows the one `/graphify session` built in `graphify-session/`.

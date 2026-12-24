@@ -106,8 +106,8 @@ const iconAt = (id: SectionId | ItemKind, x: number, y: number, size: number, co
     : `<g transform="translate(${x} ${y}) scale(${size / 24})${id === 'plugins' ? ' rotate(45 12 12)' : ''}">${line(PATHS[id], color, width)}</g>`
 
 /** One lap or sweep takes this long, everywhere. */
-const BEAT = '2.4s'
-export const LAP_MS = 2400
+const BEAT = '0.7s'
+export const LAP_MS = 700
 
 /** A ring with a bright arc that goes round and round: this thing is in use. */
 export const orbit = (cx: number, cy: number, r: number, color: string) => {
@@ -154,7 +154,7 @@ export function stepIcon(status: 'pending' | 'in_progress' | 'completed'): strin
     14,
     14,
     `<circle cx="7" cy="7" r="5.5" fill="none" stroke="${CLAY}" stroke-opacity="0.3" stroke-width="2"/>` +
-      `<g>${line('M7 1.5a5.5 5.5 0 0 1 5.5 5.5', CLAY, 2)}<animateTransform attributeName="transform" type="rotate" from="0 7 7" to="360 7 7" dur="1.6s" repeatCount="indefinite"/></g>` +
+      `<g>${line('M7 1.5a5.5 5.5 0 0 1 5.5 5.5', CLAY, 2)}<animateTransform attributeName="transform" type="rotate" from="0 7 7" to="360 7 7" dur="0.5s" repeatCount="indefinite"/></g>` +
       `<circle cx="7" cy="7" r="2" fill="${CLAY}"/>`,
   )
 }
@@ -229,7 +229,7 @@ export type Chip = { id: SectionId; value: string; live: boolean; links?: string
 /** The Claude mark: still when idle, turning in full circles while Claude works. */
 function mark(cx: number, cy: number, size: number, working: boolean): string {
   const shape = `<path d="${CLAUDE_PATH}" fill="${CLAY}" transform="translate(${-size / 2} ${-size / 2}) scale(${size / 24})"/>`
-  const turn = working ? `<animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="4s" repeatCount="indefinite"/>` : ''
+  const turn = working ? `<animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1.2s" repeatCount="indefinite"/>` : ''
   return `<g transform="translate(${cx} ${cy})"><g>${shape}${turn}</g></g>`
 }
 
@@ -410,6 +410,6 @@ export function titleStrip(id: SectionId, title: string, right: string, width: n
       iconAt(id, 6, 4, 26, color, 2) +
       label(STRIP_TEXT_X, 'start', title) +
       // The Graphify count stands a little further right, still inside the lit rectangle.
-      label(id === 'graph' ? full - 3 : w - STRIP_END, 'end', stripCount(title, right, w)),
+      label(id === 'graph' ? full - 6 : w - STRIP_END, 'end', stripCount(title, right, w)),
   )
 }

@@ -24,7 +24,7 @@ const disk = (path: string) => {
 /** Mocks every $ call the mod makes. `files` is the fake disk. */
 type Cmd = { name: string; description: string; source: string; plugin?: string }
 
-function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][], commands: Cmd[] = [], gate?: Promise<void>, history: unknown[] = []) {
+function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][], commands: Cmd[] = [], gate?: Promise<void>, history: unknown[] = [], onTool?: (e: unknown) => unknown) {
   on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
   on('command.register', async () => ({ value: undefined }) as never)
   on('command.list', async () => ({ value: commands }) as never)
@@ -78,7 +78,9 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
     return { value: undefined } as never
   })
   on('ui.toast', async () => ({ value: undefined }) as never)
-  on('tool.call', async () => {
+  on('tool.call', async (_$, e) => {
+    const answer = onTool?.(e)
+    if (answer) return answer as never
     if (gate) await gate
     return { result: 'ok' } as never
   })
@@ -250,16 +252,35 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ key: 'hide' }), 'no Hide button').toBeUndefined()
   })
 
-  test(`the Graphify box opens the folder's graph.html (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = { '/Users/test/vault/graphify-out/graph.html': '<html></html>' }
-    const runs: string[][] = []
-    const clock = setup(on, files, [], runs)
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    await clock.settle()
+  for (const paneTool of [true, false]) {
+    test(`Open shows graph.html ${paneTool ? "in the app's Browser pane" : 'in the system browser where there is no pane'} (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+      const files: Record<string, string> = { '/Users/test/vault/graphify-out/graph.html': '<html></html>' }
+      const runs: string[][] = []
+      const calls: Array<{ tool: string; url?: string }> = []
+      const clock = setup(on, files, [], runs, undefined, undefined, undefined, e => {
+        calls.push(e as never)
+        return paneTool ? undefined : { deny: 'No tool has that name.' }
+      })
+      await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+      await clock.settle()
+      const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+      expect(await ui.find({ key: 'graph-hide' }), 'Open replaces Hide').toBeUndefined()
+      await ui.press({ key: 'graph-open' })
+      const toSystem = runs.flat().some(a => /graphify-out[\\/]graph\.html$/.test(a))
+      expect(calls.find(c => c.tool === 'mcp__Claude_Browser__preview_start')?.url).toBe('file:///Users/test/vault/graphify-out/graph.html')
+      expect(toSystem, 'handed to the system only without the pane').toBe(!paneTool)
+    })
+  }
+
+  test(`a graph an earlier version kept in the chat does not break the pane (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    // 0.11 stored nodes with no community or place, and no shape tag.
+    const old = { nodes: 2, links: 1, mtime: 5, edges: [[0, 1]], top: [{ label: 'a', group: 0, degree: 1 }, { label: 'b', group: 0, degree: 1 }] }
+    on('state.get', async (_$, e, next) => (JSON.stringify(e).includes('"key":"graph"') ? ({ value: { value: old, version: 1 } } as never) : next(e)))
+    const clock = setup(on, {}, [], [])
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
-    expect(await ui.find({ key: 'graph-hide' }), 'Open replaces Hide').toBeUndefined()
-    await ui.press({ key: 'graph-open' })
-    expect(runs.flat().some(a => /graphify-out[\\/]graph\.html$/.test(a)), 'graph.html handed to the system').toBe(true)
+    await clock.settle()
+    expect(await ui.find({ text: /could not draw/ }), 'no error').toBeUndefined()
+    expect(await ui.find({ text: /No graph for this folder yet/ }), 'read as no graph').toBeDefined()
   })
 
   test(`no graph.html, or a hidden Graphify box, means no Open button (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -297,7 +318,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
       '/Users/test/vault/graph-a/graphify-out/graph.html': '<html></html>',
     }
     const runs: string[][] = []
-    const clock = setup(on, files, [], runs)
+    const shown: string[] = []
+    const clock = setup(on, files, [], runs, undefined, undefined, undefined, e => void shown.push(String((e as { url?: string }).url ?? '')))
     on('fs.stat', async ($, e) => ({ value: { size: 100, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
@@ -309,7 +331,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(await ui.find({ text: /Graph from/ }), 'no source line in the box').toBeUndefined()
     await ui.press({ key: 'graph-open' })
-    expect(runs.flat().some(a => /graph-a[\\/]graphify-out[\\/]graph\.html$/.test(a)), 'opens that graph').toBe(true)
+    expect(shown.some(u => /\/graph-a\/graphify-out\/graph\.html$/.test(u)), 'opens that graph').toBe(true)
     expect(files[SW], 'nothing shared with other chats').toBeUndefined()
 
     expect(await box('path session'), 'shortcut').toMatch(/vault\/graphify-session\/graphify-out/)
@@ -1009,7 +1031,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 test('a redraw carries a spinner on from where it was, never back to its start', () => {
   const spin = stepIcon('in_progress')
   expect(phased(spin, 0), 'at zero').toContain('begin="-0.000s"')
-  expect(phased(spin, 2000), 'part way round').toContain('begin="-0.400s" dur="1.6s"')
+  expect(phased(spin, 2200), 'part way round').toContain('begin="-0.200s" dur="0.5s"')
 })
 
 test('the pixel pet and the to-do spinner run in a frame that a redraw leaves alone', { timeoutMs: 30000 }, async ($, on) => {
@@ -1060,7 +1082,7 @@ test('every other circle is drawn the same way as the logo', () => {
     expect(spin(key, plain, 2234).source, `${key} left alone by a redraw`).toBe(first.source)
   }
   const changed = spin('connector', connectorTile(undefined, 'Notion', 3, true), 2400 + 600)
-  expect(changed.source, 'a new count carries on from the point reached').toContain('begin="-0.600s"')
+  expect(changed.source, 'a new count carries on from the point reached').toContain('begin="-0.200s"')
   expect(spin('box', sectionIcon('agents', false), 3000).isInteractive, 'at rest, a plain picture').toBe(false)
 })
 

@@ -617,7 +617,7 @@ function drawGraph(view: GraphView, width: number, height: number): string {
       // Over each link, a soft light that travels from its source to its target: a wide faint dash under a fine one.
       // Both move one whole gap a turn, so the loop has no seam.
       const light = (wide: number, seen: number) =>
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="${own ? 2.6 : 4.2}s" repeatCount="indefinite"/></path>`
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="${own ? 0.75 : 1.2}s" repeatCount="indefinite"/></path>`
       return (
         `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${((own ? 1.1 : 0.8) * fine) / q}" stroke-opacity="${(own ? 0.65 : 0.28) * fine}"/>` +
         (halo ? light(own ? 5 : 4, own ? 0.2 : 0.14) : '') +

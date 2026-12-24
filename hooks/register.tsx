@@ -55,7 +55,9 @@ const inv = atom({ plugin: 'live-inventory', key: 'inv' } as const, EMPTY)
 const NO_STEPS: Plan = { title: '', steps: [], updatedAt: 0 }
 const planAtom = atom({ plugin: 'live-inventory', key: 'plan' } as const, NO_STEPS)
 const teamAtom = atom({ plugin: 'live-inventory', key: 'team' } as const, NO_TEAM)
-const graphAtom = atom({ plugin: 'live-inventory', key: 'graph' } as const, NO_GRAPH)
+// A chat keeps its values across a reload, so the graph carries a shape tag: one an earlier version
+// stored is read as no graph, and read from the file again. Raise it when GraphView changes.
+const graphAtom = atom({ plugin: 'live-inventory', key: 'graph' } as const, NO_GRAPH, { shape: 'graph-2' })
 const titleAtom = atom({ plugin: 'live-inventory', key: 'title' } as const, '')
 const openKey = atom({ plugin: 'live-inventory', key: 'open' } as const, '')
 const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
@@ -531,7 +533,27 @@ async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
   return `This chat now shows the graph in ${dir}/graphify-out.${found}${hiddenNote}`
 }
 
-/** Opens the folder's own graph.html in the browser: the mod API has no frame to show it in the pane. */
+/**
+ * Opens a page in a tab of the app's Browser pane. Only for a page inside the chat's folder: the pane
+ * shows one from outside it without web access, and graph.html loads its drawing library from the web.
+ */
+async function openInAppPane($: EngineInterface, path: string): Promise<boolean> {
+  try {
+    const cwd = slashes(await $.session.cwd()).replace(/\/$/, '')
+    if (!slashes(path).toLowerCase().startsWith(`${cwd.toLowerCase()}/`)) return false
+    const url = `file:///${encodeURI(slashes(path).replace(/^\//, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')}`
+    const ran = await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url })
+    if (ran.deny !== undefined || ran.isError) return false
+    // The tab is open; bringing the pane forward is a nicety.
+    await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' }).catch(() => undefined)
+    return true
+  } catch {
+    // No Browser pane here (a terminal, or an app without the tool).
+    return false
+  }
+}
+
+/** Opens the folder's graph.html: in the app's Browser pane where it can, else in the system browser. */
 async function openGraphHtml($: EngineInterface) {
   try {
     const path = await graphHtmlPath($)
@@ -540,6 +562,7 @@ async function openGraphHtml($: EngineInterface) {
       $.ui.toast('graphify-out/graph.html is no longer there.')
       return
     }
+    if (await openInAppPane($, path)) return
     const done = await openWith($, path)
     if (done.exitCode !== 0) $.ui.toast(`Could not open graph.html: ${done.stderr.trim() || `exit ${done.exitCode}`}`)
   } catch (err) {
@@ -1335,543 +1358,559 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const els = $.ui.resolve(e)
-    const { Box, Text, Button } = els
-    const width = Math.max(20, e.props.bodyColumns)
-    // Inside a box's border and padding, less one column of breathing room on the left of its contents.
-    const inner = width - 5
-    // The top row: the card of what Claude is doing, then a wider to-do box.
-    // A pane too narrow for two boxes stacks them.
-    const beside = width >= 34
-    const cardCols = beside ? Math.max(19, Math.round(width * 0.37)) : width
-    const todoCols = beside ? width - cardCols - 1 : width
-    const todoInner = todoCols - 5
-    if (await read($, offAtom)) return <Text dimColor>{OFF_LINE}</Text>
-    const list = whole(await read($, inv))
-    const open = await read($, openKey)
-    const folded = await read($, foldedAtom)
-    const live = await read($, liveAtom)
-    const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined
-    const clockNow = await $.clock.now()
-    const isLive = (id: SectionId) => live.running.some(r => r.section === id)
-    const liveKey = (key: string) => live.running.some(r => r.key === key)
-    // A drawn icon in the app, a coloured glyph in the terminal.
-    const icon = (key: string, source: () => string, alt: string, glyph: string, color: string, size: number) =>
-      Svg ? (
-        <Box key={`i:${key}`} flexShrink={0}>
-          <Svg {...spin(key, source(), clockNow)} alt={alt} width={size} height={size} />
-        </Box>
-      ) : (
-        <Box key={`i:${key}`} flexShrink={0} width={2}>
-          <Text color={color}>{glyph}</Text>
-        </Box>
-      )
+    const draw = async () => {
+      const els = $.ui.resolve(e)
+      const { Box, Text, Button } = els
+      const width = Math.max(20, e.props.bodyColumns)
+      // Inside a box's border and padding, less one column of breathing room on the left of its contents.
+      const inner = width - 5
+      // The top row: the card of what Claude is doing, then a wider to-do box.
+      // A pane too narrow for two boxes stacks them.
+      const beside = width >= 34
+      const cardCols = beside ? Math.max(19, Math.round(width * 0.37)) : width
+      const todoCols = beside ? width - cardCols - 1 : width
+      const todoInner = todoCols - 5
+      if (await read($, offAtom)) return <Text dimColor>{OFF_LINE}</Text>
+      const list = whole(await read($, inv))
+      const open = await read($, openKey)
+      const folded = await read($, foldedAtom)
+      const live = await read($, liveAtom)
+      const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined
+      const clockNow = await $.clock.now()
+      const isLive = (id: SectionId) => live.running.some(r => r.section === id)
+      const liveKey = (key: string) => live.running.some(r => r.key === key)
+      // A drawn icon in the app, a coloured glyph in the terminal.
+      const icon = (key: string, source: () => string, alt: string, glyph: string, color: string, size: number) =>
+        Svg ? (
+          <Box key={`i:${key}`} flexShrink={0}>
+            <Svg {...spin(key, source(), clockNow)} alt={alt} width={size} height={size} />
+          </Box>
+        ) : (
+          <Box key={`i:${key}`} flexShrink={0} width={2}>
+            <Text color={color}>{glyph}</Text>
+          </Box>
+        )
 
-    // Read so that the write at the end of a lap draws the pane again.
-    await read($, lappedAtom)
-    // A box in use trades its title row for the lit strip. The light always finishes a whole lap
-    // before the strip goes back, however short the use was. The to-do box never does this.
-    const inUse = (key: SectionId) =>
-      key === 'agents' ? team.agents.some(a => a.status === 'working') : key === 'graph' ? liveKey('graphify') : isLive(key)
-    const lit = (key: SectionId) => {
-      if (key === 'todo') return false
-      const lap = laps.get(key)
-      if (inUse(key)) {
-        laps.set(key, { since: lap?.since ?? clockNow })
+      // Read so that the write at the end of a lap draws the pane again.
+      await read($, lappedAtom)
+      // A box in use trades its title row for the lit strip. The light always finishes a whole lap
+      // before the strip goes back, however short the use was. The to-do box never does this.
+      const inUse = (key: SectionId) =>
+        key === 'agents' ? team.agents.some(a => a.status === 'working') : key === 'graph' ? liveKey('graphify') : isLive(key)
+      const lit = (key: SectionId) => {
+        if (key === 'todo') return false
+        const lap = laps.get(key)
+        if (inUse(key)) {
+          laps.set(key, { since: lap?.since ?? clockNow })
+          return true
+        }
+        if (!lap) return false
+        const until = lap.until ?? lap.since + Math.max(1, Math.ceil((clockNow - lap.since) / LAP_MS)) * LAP_MS
+        if (clockNow >= until) {
+          laps.delete(key)
+          return false
+        }
+        if (lap.until === undefined) {
+          laps.set(key, { since: lap.since, until })
+          $.clock.after(until - clockNow, () => void update($, lappedAtom, n => n + 1))
+        }
         return true
       }
-      if (!lap) return false
-      const until = lap.until ?? lap.since + Math.max(1, Math.ceil((clockNow - lap.since) / LAP_MS)) * LAP_MS
-      if (clockNow >= until) {
-        laps.delete(key)
-        return false
-      }
-      if (lap.until === undefined) {
-        laps.set(key, { since: lap.since, until })
-        $.clock.after(until - clockNow, () => void update($, lappedAtom, n => n + 1))
-      }
-      return true
-    }
 
-    // Every box has the same title row: icon and title, then the fold arrow and the count at the far right.
-    // In the app the row is one drawing that spans the box, lit or not, with the arrow laid over it.
-    const header = (key: SectionId, title: string, right: string, isOpen: boolean, cols: number, extra?: unknown) => {
-      const isLit = lit(key)
-      // A button after the count takes its columns from the strip.
-      const stripW = Math.floor((extra ? cols - EXTRA_COLS : cols) * COL_PX)
-      const pad = !Svg || wideFold(key, title, right, stripW) ? FOLD_PAD : ''
-      // The to-do and Graphify boxes are always open, so they have no arrow.
-      const fold = NO_FOLD.has(key) ? null : (
-        <Button key={`sec-${key}`} plain onPress={() => undefined}>
-          {/* The app sizes a button by its label: full-size arrows, held apart by spaces that stay. */}
-          <Text bold>{`${pad}${isOpen ? '▼' : '►'}${pad}`}</Text>
-        </Button>
-      )
-      // Beside a button the drawn row must still hold the whole count; 82 is its icon, gaps and arrow room.
-      if (Svg && stripFits(title, stripW) && (!extra || stripW >= 82 + (title.length + right.length) * 8.5)) {
-        const strip = spin(`strip:${key}`, titleStrip(key, title, right, stripW, isLit), clockNow)
-        return (
-          <Box key="h" position="relative" flexDirection="row" alignItems="center" width={cols}>
-            {/* Always a frame, so lighting up does not swap one kind of picture for another. */}
-            <Svg source={strip.source} isInteractive alt={`${title} box${isLit ? ', in use' : ''}`} width={stripW + stripReach(stripW, key)} height={STRIP_H} />
-            {fold ? (
-              <Box position="absolute" top={0} bottom={0} right={arrowInset(key, title, right, stripW) / COL_PX} flexDirection="column" justifyContent="center">
-                {fold}
-              </Box>
-            ) : null}
-            {extra as never}
-          </Box>
+      // Every box has the same title row: icon and title, then the fold arrow and the count at the far right.
+      // In the app the row is one drawing that spans the box, lit or not, with the arrow laid over it.
+      const header = (key: SectionId, title: string, right: string, isOpen: boolean, cols: number, extra?: unknown) => {
+        const isLit = lit(key)
+        // A button after the count takes its columns from the strip.
+        const stripW = Math.floor((extra ? cols - EXTRA_COLS : cols) * COL_PX)
+        const pad = !Svg || wideFold(key, title, right, stripW) ? FOLD_PAD : ''
+        // The to-do and Graphify boxes are always open, so they have no arrow.
+        const fold = NO_FOLD.has(key) ? null : (
+          <Button key={`sec-${key}`} plain onPress={() => undefined}>
+            {/* The app sizes a button by its label: full-size arrows, held apart by spaces that stay. */}
+            <Text bold>{`${pad}${isOpen ? '▼' : '►'}${pad}`}</Text>
+          </Button>
         )
-      }
-      return (
-        <Box key="h" flexDirection="row" justifyContent="space-between" alignItems="center" width={cols} gap={1}>
-          <Box flexDirection="row" alignItems="center" gap={1}>
-            {icon(`sec:${key}`, () => sectionIcon(key, isLive(key)), `${title} box${isLive(key) ? ', in use' : ''}`, SECTION_GLYPH[key], SECTION_COLOR[key], 30)}
-            <Text bold color={SECTION_COLOR[key]}>{title}</Text>
-          </Box>
-          <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
-            {isLive(key) ? <Text color={ACCENT}>{cols < 36 ? '●' : '● now'}</Text> : null}
-            {fold}
-            {right ? <Text bold color={SECTION_COLOR[key]}>{right}</Text> : null}
-            {extra as never}
-          </Box>
-        </Box>
-      )
-    }
-    const EXTRA_COLS = 9
-    // The same framed button as the agents box's Open, with green text.
-    const titleButton = (key: string, label: string) => (
-      <Button key={key} label={label} onPress={() => undefined}>
-        <Text bold color={SECTION_COLOR.graph}>{`  ${label}  `}</Text>
-      </Button>
-    )
-    const empty = (key: string, text: string) => <Text key={key} dimColor>{text}</Text>
-    const section = (key: SectionId, title: string, right: string, body: unknown, cols = width, extra?: unknown) => {
-      const isOpen = NO_FOLD.has(key) || !folded.includes(key)
-      return (
-        <Box key={key} flexDirection="column" borderStyle="round" borderColor={SECTION_COLOR[key]} paddingX={1} width={cols} flexShrink={0}>
-          {header(key, title, right, isOpen, cols - 4, extra)}
-          {isOpen ? (
-            <Box key="body" flexDirection="column" paddingLeft={1} width={cols - 4} flexShrink={0}>
-              {body as never}
-            </Box>
-          ) : null}
-        </Box>
-      )
-    }
-    const row = (key: string, left: unknown, right: unknown, cols = inner) => (
-      <Box key={key} flexDirection="row" justifyContent="space-between" width={cols} height={1} gap={1}>
-        <Box flexShrink={1} flexGrow={1} height={1} overflow="hidden" gap={1}>
-          {left as never}
-        </Box>
-        {right ? <Box flexShrink={0}>{right as never}</Box> : null}
-      </Box>
-    )
-    const capped = <T,>(rows: T[], draw: (r: T) => unknown) => {
-      const shown = rows.slice(0, MAX_ROWS)
-      const more = rows.length - shown.length
-      return [...shown.map(draw), more > 0 ? <Text key="more" dimColor>{`+${more} more`}</Text> : null] as never
-    }
-
-    // To-do: a bar, then one row per step with the mark in a fixed column and the text wrapped beside it.
-    const plan = await read($, planAtom)
-    const textCols = todoInner - 3
-    const todoRow = (st: PlanStep, i: number) => {
-      const done = st.status === 'completed'
-      const now = st.status === 'in_progress'
-      const said = now && st.active ? st.active : st.text
-      // In the app the text is a drawing, so it is wrapped here to the width the bar has, less the mark.
-      const textPx = barWidth - 24
-      const lines = wrapLines(said, Svg ? Math.floor(textPx / (now ? 8.3 : 7.8)) : textCols)
-      const mark = done ? '✓' : now ? '●' : '○'
-      return (
-        <Box key={`todo:${i}`} flexDirection="row" width={Svg ? undefined : todoInner} marginTop={Svg && i > 0 ? 0.5 : 0} flexShrink={0}>
-          <Box width={3} flexShrink={0} alignItems="flex-start">
-            {Svg ? (
-              <Svg source={enlarged(stepIcon(st.status))} isInteractive={now} alt={done ? 'done' : now ? 'in progress' : 'waiting'} width={16} height={MARK_H} />
-            ) : (
-              <Text color={done ? GOOD : now ? ACCENT : undefined} dimColor={!done && !now}>{mark}</Text>
-            )}
-          </Box>
-          {Svg ? (
-            <Svg source={stepText(lines, st.status, textPx)} alt={said} width={textPx} height={stepHeight(lines.length)} />
-          ) : (
-            <Box flexDirection="column" width={textCols} flexShrink={0}>
-              {lines.map((line, j) => (
-                <Text key={`l${j}`} wrap="truncate-end" color={now ? ACCENT : undefined} dimColor={done} strikethrough={done} bold={now}>
-                  {line}
-                </Text>
-              ))}
-            </Box>
-          )}
-        </Box>
-      )
-    }
-    const doneCount = plan.steps.filter(st => st.status === 'completed').length
-    // From the indented contents to where the title row's count ends.
-    const barWidth = Math.floor((todoCols - 4) * COL_PX) - 15
-    const titleLines = plan.title ? wrapLines(plan.title, Svg ? Math.floor(barWidth / 8.3) : todoInner) : []
-    const todoBody = plan.steps.length
-      ? [
-          ...(Svg
-            ? titleLines.length
-              ? [<Svg key="pt" source={planTitle(titleLines, barWidth)} alt={plan.title!} width={barWidth} height={stepHeight(titleLines.length)} />]
-              : []
-            : titleLines.map((line, j) => <Text key={`pt${j}`} bold wrap="truncate-end">{line}</Text>)),
-          Svg ? (
-            <Box key="bar" marginTop={1} marginBottom={1} flexShrink={0}>
-              <Svg source={phased(progressBar(doneCount, plan.steps.length, barWidth), clockNow)} alt={`${doneCount} of ${plan.steps.length} steps done`} width={barWidth} height={MARK_H} />
-            </Box>
-          ) : null,
-          ...plan.steps.map(todoRow),
-        ]
-      : wrapLines(NO_PLAN, todoInner).map((line, j) => <Text key={`np${j}`} dimColor wrap="truncate-end">{line}</Text>)
-
-    // Context files, newest first, each with an icon coloured by kind.
-    const files = newest(list.files)
-    const fileRow = (f: FileRow) => {
-      const flat = f.path.replace(/\\/g, '/')
-      const cut = flat.lastIndexOf('/')
-      const name = flat.slice(cut + 1)
-      const full = tilde(cut > 0 ? flat.slice(0, cut) : '/')
-      // One line per file: long folders wrapped and drew over the row above on desktop.
-      const parts = full.split('/').filter(Boolean)
-      const folder = full.length > 28 && parts.length > 1 ? `…/${parts[parts.length - 1]}` : full
-      return row(
-        `f:${f.path}`,
-        [
-          icon(`f:${f.path}`, () => fileIcon(flat), 'file', '▪', fileColor(flat), 16),
-          <Text key="n" wrap="truncate-end">
-            {name}
-            <Text dimColor>{`  ${folder}`}</Text>
-          </Text>,
-        ],
-        f.auto ? <Text color={INFO}>auto</Text> : null,
-      )
-    }
-    // A fixed window of rows: a Box cannot scroll inside a pane, so Up and Down move it.
-    const top = Math.min(await read($, fileTopAtom), Math.max(0, files.length - FILE_WINDOW))
-    const windowed = files.slice(top, top + FILE_WINDOW)
-    const atTop = top === 0
-    const atEnd = top + FILE_WINDOW >= files.length
-    const fileBody = !files.length
-      ? empty('nof', 'No files yet')
-      : files.length <= FILE_WINDOW
-        ? files.map(fileRow)
-        : [
-            <Box key="fwin" flexDirection="column" width={inner} height={FILE_WINDOW} overflow="hidden" flexShrink={0}>
-              {windowed.map(fileRow)}
-            </Box>,
-            <Box key="fnav" flexDirection="row" justifyContent="space-between" width={inner} gap={1}>
-              <Text dimColor wrap="truncate-end">{`${top + 1} to ${top + windowed.length} of ${files.length}`}</Text>
-              <Box flexDirection="row" gap={1} flexShrink={0}>
-                {atTop ? <Text dimColor>▴ Up</Text> : <Button key="files-up" plain onPress={() => undefined}>▴ Up</Button>}
-                {atEnd ? <Text dimColor>▾ Down</Text> : <Button key="files-down" plain onPress={() => undefined}>▾ Down</Button>}
-              </Box>
-            </Box>,
-          ]
-
-    // Connectors: a grid of logos, then the open one's calls.
-    const conns = newest(list.connectors)
-    const callList = (c: ConnectorRow) => {
-      const calls = [...c.calls].reverse()
-      return (
-        <Box key={`calls:${c.key}`} flexDirection="column" width={inner} marginTop={1}>
-          <Text dimColor wrap="truncate-end">{`${c.name} calls, newest first`}</Text>
-          {capped(calls, call => {
-            const i = calls.indexOf(call)
-            return row(
-              `call:${c.key}:${i}`,
-              <Text wrap="truncate-end">
-                {call.tool}
-                {call.summary ? <Text dimColor>{`  ${call.summary}`}</Text> : null}
-              </Text>,
-              <Text dimColor>{call.cli ? 'CLI' : ' '}</Text>,
-            )
-          })}
-        </Box>
-      )
-    }
-    let connectorBody: unknown = empty('noc', 'No connectors used yet')
-    if (conns.length && Svg) {
-      const tileCols = 12
-      const perRow = Math.max(1, Math.floor(inner / tileCols))
-      const rows: ConnectorRow[][] = []
-      for (let i = 0; i < conns.length; i += perRow) rows.push(conns.slice(i, i + perRow))
-      connectorBody = rows.map((r, ri) => (
-        <Box key={`row${ri}`} flexDirection="column" width={inner}>
-          <Box flexDirection="row" width={inner}>
-            {r.map(c => (
-              <Box key={`t:${c.key}`} flexDirection="column" alignItems="center" width={tileCols} flexShrink={0}>
-                <Svg {...spin(`tile:${c.key}`, connectorTile(LOGOS[c.key]?.svg, c.name, c.count, liveKey(c.key)), clockNow)} alt={`${c.name}, ${plural(c.count, 'call')}`} width={44} height={42} />
-                <Button key={`c:${c.key}`} plain dimColor={open !== c.key} onPress={() => undefined}>
-                  {c.name}
-                </Button>
-                <Text dimColor wrap="truncate-end">{c.cli && !c.mcp ? 'via CLI' : c.cli ? 'MCP + CLI' : ' '}</Text>
-              </Box>
-            ))}
-          </Box>
-          {r.some(c => c.key === open) ? callList(r.find(c => c.key === open)!) : null}
-        </Box>
-      ))
-    } else if (conns.length) {
-      // Terminal: one row per connector, the name pressable.
-      connectorBody = conns.map(c => (
-        <Box key={`r:${c.key}`} flexDirection="column" width={inner}>
-          {row(
-            `l:${c.key}`,
-            <Button key={`c:${c.key}`} plain onPress={() => undefined}>
-              {`${open === c.key ? '▾' : '▸'} ${c.name}`}
-              {c.cli && !c.mcp ? <Text dimColor> via CLI</Text> : c.cli ? <Text dimColor> MCP + CLI</Text> : null}
-            </Button>,
-            <Text color={ACCENT}>{`${c.count}x`}</Text>,
-          )}
-          {open === c.key ? callList(c) : null}
-        </Box>
-      ))
-    }
-
-    // Plugins: each one, then exactly what of it was used.
-    const plugins = newest(list.plugins)
-    const itemRunning = (plugin: string, item: PluginItem) =>
-      live.running.some(r => (r.section === 'plugins' && r.key === plugin && r.detail.startsWith(item.name)) || r.key === `${plugin}:${item.name}`)
-    const pluginBody = plugins.length
-      ? capped(plugins, p => {
-          const items = newest(p.items)
-          const total = items.reduce((n, i) => n + i.count, 0)
-          const inUse = items.some(i => itemRunning(p.name, i))
+        // Beside a button the drawn row must still hold the whole count; 82 is its icon, gaps and arrow room.
+        if (Svg && stripFits(title, stripW) && (!extra || stripW >= 82 + (title.length + right.length) * 8.5)) {
+          const strip = spin(`strip:${key}`, titleStrip(key, title, right, stripW, isLit), clockNow)
           return (
-            <Box key={`p:${p.name}`} flexDirection="column" width={inner} marginTop={1} flexShrink={0}>
-              <Box flexDirection="row" justifyContent="space-between" alignItems="center" width={inner} gap={1}>
-                <Box flexDirection="row" alignItems="center" gap={1} flexShrink={1} overflow="hidden">
-                  {icon(`p:${p.name}`, () => monogram(p.name, SECTION_COLOR.plugins, inUse), p.name, '❖', SECTION_COLOR.plugins, 28)}
-                  <Text bold wrap="truncate-end">{p.name}</Text>
+            <Box key="h" position="relative" flexDirection="row" alignItems="center" width={cols}>
+              {/* Always a frame, so lighting up does not swap one kind of picture for another. */}
+              <Svg source={strip.source} isInteractive alt={`${title} box${isLit ? ', in use' : ''}`} width={stripW + stripReach(stripW, key)} height={STRIP_H} />
+              {fold ? (
+                <Box position="absolute" top={0} bottom={0} right={arrowInset(key, title, right, stripW) / COL_PX} flexDirection="column" justifyContent="center">
+                  {fold}
                 </Box>
-                <Text color={inUse ? ACCENT : undefined} dimColor={!inUse}>{inUse ? '● in use' : `${total}x`}</Text>
-              </Box>
-              {items.map(item => {
-                const now = itemRunning(p.name, item)
-                return (
-                  <Box key={`pi:${item.kind}:${item.name}`} flexDirection="column" marginLeft={2} width={inner - 2} flexShrink={0}>
-                    {row(
-                      `pr:${p.name}:${item.kind}:${item.name}`,
-                      [
-                        icon(`k:${p.name}:${item.kind}:${item.name}`, () => kindIcon(item.kind, now), item.kind, KIND_GLYPH[item.kind], KIND_COLOR[item.kind], 16),
-                        <Text key="t" wrap="truncate-end">
-                          <Text color={KIND_COLOR[item.kind]}>{`${item.kind} `}</Text>
-                          {item.name}
-                          {item.detail ? <Text dimColor>{`  ${item.detail}`}</Text> : null}
-                        </Text>,
-                      ],
-                      <Text color={now ? ACCENT : undefined} dimColor={!now}>{now ? 'now' : `${item.count}x`}</Text>,
-                      inner - 2,
-                    )}
-                  </Box>
-                )
-              })}
+              ) : null}
+              {extra as never}
             </Box>
           )
-        })
-      : empty('nop', 'No plugins used yet')
-
-    const skills = newest(list.skills)
-    const skillBody = skills.length
-      ? capped(skills, s =>
-          row(
-            `s:${s.name}`,
-            [
-              icon(`s:${s.name}`, () => kindIcon('skill', liveKey(s.name)), 'skill', KIND_GLYPH.skill, SECTION_COLOR.skills, 16),
-              <Text key="n" wrap="truncate-end">
-                <Text color={SECTION_COLOR.skills}>/</Text>
-                {s.name}
-              </Text>,
-            ],
-            <Text>
-              {s.always ? <Text color={INFO}>always loaded</Text> : null}
-              {s.always && s.count ? <Text dimColor>{'  '}</Text> : null}
-              {s.count ? <Text dimColor>{`${s.count}x`}</Text> : null}
-            </Text>,
-          ),
-        )
-      : empty('nos', 'No skills used yet')
-
-    const commands = newest(list.commands)
-    const SOURCE: Record<string, string> = { builtin: 'built in', plugin: 'plugin', user: 'yours', mcp: 'connector' }
-    const commandBody = commands.length
-      ? capped(commands, c =>
-          row(
-            `m:${c.name}`,
-            [
-              icon(`m:${c.name}`, () => kindIcon('command', false), 'command', '⌘', SECTION_COLOR.commands, 16),
-              <Text key="n" wrap="truncate-end">
-                <Text color={SECTION_COLOR.commands}>/</Text>
-                {c.name}
-                {SOURCE[c.source] ? <Text dimColor>{`  ${SOURCE[c.source]}`}</Text> : null}
-              </Text>,
-            ],
-            <Text dimColor>{`${c.count}x`}</Text>,
-          ),
-        )
-      : empty('nom', 'No commands run yet')
-
-    // Agents: the tree of who this chat started. Graphify: the folder's graph and how often it was asked.
-    const team = await read($, teamAtom)
-    const tree = treeOf(team)
-    const boxPx = Math.min(560, inner * 7)
-    const graphPx = Math.min(840, inner * 7)
-    // Each agent line ends in an Open button for Helper Desk, held at the right edge of the box.
-    const treePx = Math.min(boxPx, Math.max(220, Math.floor(inner * COL_PX) - OPEN_PX))
-    const openButton = (i: number) => (
-      <Box flexGrow={1} flexDirection="row" justifyContent="flex-end">
-        {tree[i]!.kind === 'agent' ? <Button key={`agent-open-${i}`} label="  Open  " onPress={() => undefined} /> : null}
-      </Box>
-    )
-    const agentBody = !tree.length ? (
-      empty('noa', 'No agents or nested sessions yet')
-    ) : Svg ? (
-      <Box key="tree" flexDirection="column" width={inner}>
-        <Svg {...spin('tree:0', treeSvg(tree, treePx, 0), clockNow)} alt="This chat" width={treePx} height={treeHeight(0)} />
-        {tree.map((r, i) => (
-          <Box key={`ag:${i}`} flexDirection="row" alignItems="center" flexShrink={0}>
-            <Svg {...spin(`tree:${i + 1}`, treeSvg(tree, treePx, i + 1), clockNow)} alt={`${r.name}, ${r.note}`} width={treePx} height={treeHeight(0)} />
-            {openButton(i)}
+        }
+        return (
+          <Box key="h" flexDirection="row" justifyContent="space-between" alignItems="center" width={cols} gap={1}>
+            <Box flexDirection="row" alignItems="center" gap={1}>
+              {icon(`sec:${key}`, () => sectionIcon(key, isLive(key)), `${title} box${isLive(key) ? ', in use' : ''}`, SECTION_GLYPH[key], SECTION_COLOR[key], 30)}
+              <Text bold color={SECTION_COLOR[key]}>{title}</Text>
+            </Box>
+            <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+              {isLive(key) ? <Text color={ACCENT}>{cols < 36 ? '●' : '● now'}</Text> : null}
+              {fold}
+              {right ? <Text bold color={SECTION_COLOR[key]}>{right}</Text> : null}
+              {extra as never}
+            </Box>
           </Box>
-        ))}
-      </Box>
-    ) : (
-      capped(tree, r => (
-        <Box key={`ag:${r.name}:${tree.indexOf(r)}`} flexDirection="row" width={inner}>
-          <Text wrap="truncate-end" color={r.working ? SECTION_COLOR.agents : undefined}>
-            {`${'   '.repeat(r.depth - 1)}${r.last ? '└─' : '├─'} ${r.name} (${r.note})`}
-          </Text>
-          {openButton(tree.indexOf(r))}
+        )
+      }
+      const EXTRA_COLS = 9
+      // The same framed button as the agents box's Open, with green text.
+      const titleButton = (key: string, label: string) => (
+        <Button key={key} label={label} onPress={() => undefined}>
+          <Text bold color={SECTION_COLOR.graph}>{`  ${label}  `}</Text>
+        </Button>
+      )
+      const empty = (key: string, text: string) => <Text key={key} dimColor>{text}</Text>
+      const section = (key: SectionId, title: string, right: string, body: unknown, cols = width, extra?: unknown) => {
+        const isOpen = NO_FOLD.has(key) || !folded.includes(key)
+        return (
+          <Box key={key} flexDirection="column" borderStyle="round" borderColor={SECTION_COLOR[key]} paddingX={1} width={cols} flexShrink={0}>
+            {header(key, title, right, isOpen, cols - 4, extra)}
+            {isOpen ? (
+              <Box key="body" flexDirection="column" paddingLeft={1} width={cols - 4} flexShrink={0}>
+                {body as never}
+              </Box>
+            ) : null}
+          </Box>
+        )
+      }
+      const row = (key: string, left: unknown, right: unknown, cols = inner) => (
+        <Box key={key} flexDirection="row" justifyContent="space-between" width={cols} height={1} gap={1}>
+          <Box flexShrink={1} flexGrow={1} height={1} overflow="hidden" gap={1}>
+            {left as never}
+          </Box>
+          {right ? <Box flexShrink={0}>{right as never}</Box> : null}
         </Box>
-      ))
-    )
+      )
+      const capped = <T,>(rows: T[], draw: (r: T) => unknown) => {
+        const shown = rows.slice(0, MAX_ROWS)
+        const more = rows.length - shown.length
+        return [...shown.map(draw), more > 0 ? <Text key="more" dimColor>{`+${more} more`}</Text> : null] as never
+      }
 
-    // Hook events that fired in this chat, the latest first.
-    const hooks = [...(await read($, hooksAtom)).rows].sort((a, b) => b.at - a.at)
-    const hookBody = hooks.length
-      ? capped(hooks, fired =>
-          row(
-            `h:${fired.event}:${fired.name}`,
-            [
-              icon(`h:${fired.event}:${fired.name}`, () => kindIcon('hook', false), 'hook', KIND_GLYPH.hook, SECTION_COLOR.hooks, 16),
-              <Text key="n" wrap="truncate-end">
-                {fired.name}
-                <Text dimColor>{`  ${fired.event}`}</Text>
-              </Text>,
-            ],
-            <Text dimColor>{`${fired.count}x`}</Text>,
-          ),
-        )
-      : empty('noh', 'No hooks have run yet')
-
-    const graph = await read($, graphAtom)
-    const graphDir = await read($, graphDirAtom)
-    const graphTall = graphHeight(graph.top.length, await read($, graphTallAtom))
-    const showGraph = await read($, graphBoxAtom)
-    const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
-    const graphBody = [
-      graph.tooBig ? (
-        empty('big', 'The graph for this folder is too large to draw here (over 24 MB).')
-      ) : graph.mtime ? (
-        Svg && graph.layout === LAYOUT ? (
-          [
-          // Across the box's whole inside, past the body's indent, so it sits in the middle.
-          <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4} marginLeft={-1} flexShrink={0}>
-            <Svg {...spin('graph', graphSvg(graph, graphPx, graphTall), clockNow)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={graphTall} />
-          </Box>,
-          <Box key="size" flexDirection="row" justifyContent="center" gap={1} width={width - 4} marginLeft={-1} flexShrink={0}>
-            {titleButton('graph-taller', 'Taller')}
-            {graphTall > GRAPH_H ? titleButton('graph-shorter', 'Shorter') : null}
-          </Box>,
-          ]
-        ) : (
-          graph.top.slice(0, 8).map((n, i) => <Text key={`g:${i}:${n.label}`} wrap="truncate-end">{`⬡ ${n.label} (${plural(n.degree, 'link')})`}</Text>)
-        )
-      ) : (
-        empty('nog', graphDir ? `No graph in ${graphDir}/graphify-out yet.` : 'No graph for this folder yet. Run /graphify . to build one.')
-      ),
-      asked ? <Text key="asked" dimColor>{`Graphify asked ${plural(asked, 'time')} in this chat`}</Text> : null,
-    ]
-
-    // The card beside the to-do list: what is happening now, and a counter per box.
-    const working = live.working || live.running.length > 0
-    const chips: Chip[] = [
-      { id: 'todo', value: plan.steps.length ? `${doneCount}/${plan.steps.length}` : '0', live: isLive('todo') },
-      { id: 'files', value: String(files.length), live: isLive('files') },
-      { id: 'agents', value: String(team.agents.length + team.sessions.length), live: team.agents.some(a => a.status === 'working') },
-      { id: 'connectors', value: String(conns.length), live: isLive('connectors') },
-      { id: 'plugins', value: String(plugins.length), live: isLive('plugins') },
-      { id: 'skills', value: String(skills.length), live: isLive('skills') },
-      { id: 'commands', value: String(commands.length), live: isLive('commands') },
-      { id: 'hooks', value: String(hooks.length), live: false },
-      // Gone with the Graphify box.
-      ...(showGraph ? [{ id: 'graph' as const, value: String(graph.nodes), links: String(graph.links), live: liveKey('graphify') }] : []),
-    ]
-    const textWidth = cardCols - 4
-    const cardPx = Math.min(CARD_W + 40, textWidth * 8)
-    // glowup's pixel pet acts out what is happening; its pose is worked out from the same state as the rest of the card.
-    const pose = petPose(petInput(live, team, await read($, petAtom)), clockNow)
-    const drawn = liveCard({ working, chips, pose })
-    const chatName = await read($, titleAtom)
-    // Both boxes sit in one stretched row, so they are always the same height.
-    const card = (
-      <Box key="now" flexDirection="column" alignItems="center" justifyContent="center" borderStyle="round" borderColor={ACCENT} paddingX={1} width={cardCols} flexShrink={0}>
-        {Svg ? (
-          (['spark', 'grid'] as const).map(part => (
-            <Svg
-              key={part}
-              // The pet runs in a frame, where the desktop plays animation, and its markup stays the same
-              // for as long as its pose does, so a redraw does not restart it.
-              {...(part === 'spark' ? { source: drawn.spark, isInteractive: true } : spin(`card:${part}`, drawn[part], clockNow))}
-              alt={{ spark: `Pixel pet: ${pose}`, grid: 'counts for each box' }[part]}
-              width={cardPx}
-              height={Math.round((cardPx * (part === 'grid' ? gridH(chips) : CARD_PARTS[part].h)) / CARD_W)}
-            />
-          ))
-        ) : (
-          [
-            <Text key="s" color={ACCENT}>{working ? '✳' : '○'}</Text>,
-            ...Array.from({ length: Math.ceil(chips.length / 2) }, (_, row) => row * 2).map(i => (
-              <Box key={`c${i}`} flexDirection="row" gap={1}>
-                {chips.slice(i, i + 2).map(c => (
-                  <Text key={c.id} color={SECTION_COLOR[c.id]}>{`${SECTION_GLYPH[c.id]} ${c.links === undefined ? c.value : `${c.value} nodes · ${c.links} links`}`}</Text>
+      // To-do: a bar, then one row per step with the mark in a fixed column and the text wrapped beside it.
+      const plan = await read($, planAtom)
+      const textCols = todoInner - 3
+      const todoRow = (st: PlanStep, i: number) => {
+        const done = st.status === 'completed'
+        const now = st.status === 'in_progress'
+        const said = now && st.active ? st.active : st.text
+        // In the app the text is a drawing, so it is wrapped here to the width the bar has, less the mark.
+        const textPx = barWidth - 24
+        const lines = wrapLines(said, Svg ? Math.floor(textPx / (now ? 8.3 : 7.8)) : textCols)
+        const mark = done ? '✓' : now ? '●' : '○'
+        return (
+          <Box key={`todo:${i}`} flexDirection="row" width={Svg ? undefined : todoInner} marginTop={Svg && i > 0 ? 0.5 : 0} flexShrink={0}>
+            <Box width={3} flexShrink={0} alignItems="flex-start">
+              {Svg ? (
+                <Svg source={enlarged(stepIcon(st.status))} isInteractive={now} alt={done ? 'done' : now ? 'in progress' : 'waiting'} width={16} height={MARK_H} />
+              ) : (
+                <Text color={done ? GOOD : now ? ACCENT : undefined} dimColor={!done && !now}>{mark}</Text>
+              )}
+            </Box>
+            {Svg ? (
+              <Svg source={stepText(lines, st.status, textPx)} alt={said} width={textPx} height={stepHeight(lines.length)} />
+            ) : (
+              <Box flexDirection="column" width={textCols} flexShrink={0}>
+                {lines.map((line, j) => (
+                  <Text key={`l${j}`} wrap="truncate-end" color={now ? ACCENT : undefined} dimColor={done} strikethrough={done} bold={now}>
+                    {line}
+                  </Text>
                 ))}
               </Box>
-            )),
-          ]
-        )}
-      </Box>
-    )
-
-    return (
-      <Box flexDirection="column" rowGap={1} width={width}>
-        {chatName ? (
-          <Box key="chat-name" flexDirection="row" justifyContent="center" width={width}>
-            {Svg ? (
-              <Svg source={titleSvg(chatName, Math.min(560, width * 7))} alt={chatName} width={Math.min(560, width * 7)} height={TITLE_H} />
-            ) : (
-              <Text bold color={ACCENT} wrap="truncate-end">{chatName}</Text>
             )}
           </Box>
-        ) : null}
-        <Box key="lead" flexDirection={beside ? 'row' : 'column'} alignItems="stretch" gap={1} width={width} flexShrink={0}>
-          {card}
-          {section('todo', 'To-do', plan.steps.length ? `${doneCount} of ${plan.steps.length}` : '', todoBody, todoCols)}
+        )
+      }
+      const doneCount = plan.steps.filter(st => st.status === 'completed').length
+      // From the indented contents to where the title row's count ends.
+      const barWidth = Math.floor((todoCols - 4) * COL_PX) - 15
+      const titleLines = plan.title ? wrapLines(plan.title, Svg ? Math.floor(barWidth / 8.3) : todoInner) : []
+      const todoBody = plan.steps.length
+        ? [
+            ...(Svg
+              ? titleLines.length
+                ? [<Svg key="pt" source={planTitle(titleLines, barWidth)} alt={plan.title!} width={barWidth} height={stepHeight(titleLines.length)} />]
+                : []
+              : titleLines.map((line, j) => <Text key={`pt${j}`} bold wrap="truncate-end">{line}</Text>)),
+            Svg ? (
+              <Box key="bar" marginTop={1} marginBottom={1} flexShrink={0}>
+                <Svg source={phased(progressBar(doneCount, plan.steps.length, barWidth), clockNow)} alt={`${doneCount} of ${plan.steps.length} steps done`} width={barWidth} height={MARK_H} />
+              </Box>
+            ) : null,
+            ...plan.steps.map(todoRow),
+          ]
+        : wrapLines(NO_PLAN, todoInner).map((line, j) => <Text key={`np${j}`} dimColor wrap="truncate-end">{line}</Text>)
+
+      // Context files, newest first, each with an icon coloured by kind.
+      const files = newest(list.files)
+      const fileRow = (f: FileRow) => {
+        const flat = f.path.replace(/\\/g, '/')
+        const cut = flat.lastIndexOf('/')
+        const name = flat.slice(cut + 1)
+        const full = tilde(cut > 0 ? flat.slice(0, cut) : '/')
+        // One line per file: long folders wrapped and drew over the row above on desktop.
+        const parts = full.split('/').filter(Boolean)
+        const folder = full.length > 28 && parts.length > 1 ? `…/${parts[parts.length - 1]}` : full
+        return row(
+          `f:${f.path}`,
+          [
+            icon(`f:${f.path}`, () => fileIcon(flat), 'file', '▪', fileColor(flat), 16),
+            <Text key="n" wrap="truncate-end">
+              {name}
+              <Text dimColor>{`  ${folder}`}</Text>
+            </Text>,
+          ],
+          f.auto ? <Text color={INFO}>auto</Text> : null,
+        )
+      }
+      // A fixed window of rows: a Box cannot scroll inside a pane, so Up and Down move it.
+      const top = Math.min(await read($, fileTopAtom), Math.max(0, files.length - FILE_WINDOW))
+      const windowed = files.slice(top, top + FILE_WINDOW)
+      const atTop = top === 0
+      const atEnd = top + FILE_WINDOW >= files.length
+      const fileBody = !files.length
+        ? empty('nof', 'No files yet')
+        : files.length <= FILE_WINDOW
+          ? files.map(fileRow)
+          : [
+              <Box key="fwin" flexDirection="column" width={inner} height={FILE_WINDOW} overflow="hidden" flexShrink={0}>
+                {windowed.map(fileRow)}
+              </Box>,
+              <Box key="fnav" flexDirection="row" justifyContent="space-between" width={inner} gap={1}>
+                <Text dimColor wrap="truncate-end">{`${top + 1} to ${top + windowed.length} of ${files.length}`}</Text>
+                <Box flexDirection="row" gap={1} flexShrink={0}>
+                  {atTop ? <Text dimColor>▴ Up</Text> : <Button key="files-up" plain onPress={() => undefined}>▴ Up</Button>}
+                  {atEnd ? <Text dimColor>▾ Down</Text> : <Button key="files-down" plain onPress={() => undefined}>▾ Down</Button>}
+                </Box>
+              </Box>,
+            ]
+
+      // Connectors: a grid of logos, then the open one's calls.
+      const conns = newest(list.connectors)
+      const callList = (c: ConnectorRow) => {
+        const calls = [...c.calls].reverse()
+        return (
+          <Box key={`calls:${c.key}`} flexDirection="column" width={inner} marginTop={1}>
+            <Text dimColor wrap="truncate-end">{`${c.name} calls, newest first`}</Text>
+            {capped(calls, call => {
+              const i = calls.indexOf(call)
+              return row(
+                `call:${c.key}:${i}`,
+                <Text wrap="truncate-end">
+                  {call.tool}
+                  {call.summary ? <Text dimColor>{`  ${call.summary}`}</Text> : null}
+                </Text>,
+                <Text dimColor>{call.cli ? 'CLI' : ' '}</Text>,
+              )
+            })}
+          </Box>
+        )
+      }
+      let connectorBody: unknown = empty('noc', 'No connectors used yet')
+      if (conns.length && Svg) {
+        const tileCols = 12
+        const perRow = Math.max(1, Math.floor(inner / tileCols))
+        const rows: ConnectorRow[][] = []
+        for (let i = 0; i < conns.length; i += perRow) rows.push(conns.slice(i, i + perRow))
+        connectorBody = rows.map((r, ri) => (
+          <Box key={`row${ri}`} flexDirection="column" width={inner}>
+            <Box flexDirection="row" width={inner}>
+              {r.map(c => (
+                <Box key={`t:${c.key}`} flexDirection="column" alignItems="center" width={tileCols} flexShrink={0}>
+                  <Svg {...spin(`tile:${c.key}`, connectorTile(LOGOS[c.key]?.svg, c.name, c.count, liveKey(c.key)), clockNow)} alt={`${c.name}, ${plural(c.count, 'call')}`} width={44} height={42} />
+                  <Button key={`c:${c.key}`} plain dimColor={open !== c.key} onPress={() => undefined}>
+                    {c.name}
+                  </Button>
+                  <Text dimColor wrap="truncate-end">{c.cli && !c.mcp ? 'via CLI' : c.cli ? 'MCP + CLI' : ' '}</Text>
+                </Box>
+              ))}
+            </Box>
+            {r.some(c => c.key === open) ? callList(r.find(c => c.key === open)!) : null}
+          </Box>
+        ))
+      } else if (conns.length) {
+        // Terminal: one row per connector, the name pressable.
+        connectorBody = conns.map(c => (
+          <Box key={`r:${c.key}`} flexDirection="column" width={inner}>
+            {row(
+              `l:${c.key}`,
+              <Button key={`c:${c.key}`} plain onPress={() => undefined}>
+                {`${open === c.key ? '▾' : '▸'} ${c.name}`}
+                {c.cli && !c.mcp ? <Text dimColor> via CLI</Text> : c.cli ? <Text dimColor> MCP + CLI</Text> : null}
+              </Button>,
+              <Text color={ACCENT}>{`${c.count}x`}</Text>,
+            )}
+            {open === c.key ? callList(c) : null}
+          </Box>
+        ))
+      }
+
+      // Plugins: each one, then exactly what of it was used.
+      const plugins = newest(list.plugins)
+      const itemRunning = (plugin: string, item: PluginItem) =>
+        live.running.some(r => (r.section === 'plugins' && r.key === plugin && r.detail.startsWith(item.name)) || r.key === `${plugin}:${item.name}`)
+      const pluginBody = plugins.length
+        ? capped(plugins, p => {
+            const items = newest(p.items)
+            const total = items.reduce((n, i) => n + i.count, 0)
+            const inUse = items.some(i => itemRunning(p.name, i))
+            return (
+              <Box key={`p:${p.name}`} flexDirection="column" width={inner} marginTop={1} flexShrink={0}>
+                <Box flexDirection="row" justifyContent="space-between" alignItems="center" width={inner} gap={1}>
+                  <Box flexDirection="row" alignItems="center" gap={1} flexShrink={1} overflow="hidden">
+                    {icon(`p:${p.name}`, () => monogram(p.name, SECTION_COLOR.plugins, inUse), p.name, '❖', SECTION_COLOR.plugins, 28)}
+                    <Text bold wrap="truncate-end">{p.name}</Text>
+                  </Box>
+                  <Text color={inUse ? ACCENT : undefined} dimColor={!inUse}>{inUse ? '● in use' : `${total}x`}</Text>
+                </Box>
+                {items.map(item => {
+                  const now = itemRunning(p.name, item)
+                  return (
+                    <Box key={`pi:${item.kind}:${item.name}`} flexDirection="column" marginLeft={2} width={inner - 2} flexShrink={0}>
+                      {row(
+                        `pr:${p.name}:${item.kind}:${item.name}`,
+                        [
+                          icon(`k:${p.name}:${item.kind}:${item.name}`, () => kindIcon(item.kind, now), item.kind, KIND_GLYPH[item.kind], KIND_COLOR[item.kind], 16),
+                          <Text key="t" wrap="truncate-end">
+                            <Text color={KIND_COLOR[item.kind]}>{`${item.kind} `}</Text>
+                            {item.name}
+                            {item.detail ? <Text dimColor>{`  ${item.detail}`}</Text> : null}
+                          </Text>,
+                        ],
+                        <Text color={now ? ACCENT : undefined} dimColor={!now}>{now ? 'now' : `${item.count}x`}</Text>,
+                        inner - 2,
+                      )}
+                    </Box>
+                  )
+                })}
+              </Box>
+            )
+          })
+        : empty('nop', 'No plugins used yet')
+
+      const skills = newest(list.skills)
+      const skillBody = skills.length
+        ? capped(skills, s =>
+            row(
+              `s:${s.name}`,
+              [
+                icon(`s:${s.name}`, () => kindIcon('skill', liveKey(s.name)), 'skill', KIND_GLYPH.skill, SECTION_COLOR.skills, 16),
+                <Text key="n" wrap="truncate-end">
+                  <Text color={SECTION_COLOR.skills}>/</Text>
+                  {s.name}
+                </Text>,
+              ],
+              <Text>
+                {s.always ? <Text color={INFO}>always loaded</Text> : null}
+                {s.always && s.count ? <Text dimColor>{'  '}</Text> : null}
+                {s.count ? <Text dimColor>{`${s.count}x`}</Text> : null}
+              </Text>,
+            ),
+          )
+        : empty('nos', 'No skills used yet')
+
+      const commands = newest(list.commands)
+      const SOURCE: Record<string, string> = { builtin: 'built in', plugin: 'plugin', user: 'yours', mcp: 'connector' }
+      const commandBody = commands.length
+        ? capped(commands, c =>
+            row(
+              `m:${c.name}`,
+              [
+                icon(`m:${c.name}`, () => kindIcon('command', false), 'command', '⌘', SECTION_COLOR.commands, 16),
+                <Text key="n" wrap="truncate-end">
+                  <Text color={SECTION_COLOR.commands}>/</Text>
+                  {c.name}
+                  {SOURCE[c.source] ? <Text dimColor>{`  ${SOURCE[c.source]}`}</Text> : null}
+                </Text>,
+              ],
+              <Text dimColor>{`${c.count}x`}</Text>,
+            ),
+          )
+        : empty('nom', 'No commands run yet')
+
+      // Agents: the tree of who this chat started. Graphify: the folder's graph and how often it was asked.
+      const team = await read($, teamAtom)
+      const tree = treeOf(team)
+      const boxPx = Math.min(560, inner * 7)
+      const graphPx = Math.min(840, inner * 7)
+      // Each agent line ends in an Open button for Helper Desk, held at the right edge of the box.
+      const treePx = Math.min(boxPx, Math.max(220, Math.floor(inner * COL_PX) - OPEN_PX))
+      const openButton = (i: number) => (
+        <Box flexGrow={1} flexDirection="row" justifyContent="flex-end">
+          {tree[i]!.kind === 'agent' ? <Button key={`agent-open-${i}`} label="  Open  " onPress={() => undefined} /> : null}
         </Box>
-        {section('files', 'Context files', String(files.length), fileBody)}
-        {section('agents', 'Agents', String(team.agents.length + team.sessions.length), agentBody)}
-        {section('connectors', 'Connectors', String(conns.length), connectorBody)}
-        {section('plugins', 'Plugins', String(plugins.length), pluginBody)}
-        {section('skills', 'Skills', String(skills.length), skillBody)}
-        {section('commands', 'Commands', String(commands.length), commandBody)}
-        {section('hooks', 'Hooks', String(hooks.length), hookBody)}
-        {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody, width,
-          // Open once there is a graph.html; Hide while no graph is built. Never both.
-          (await read($, graphHtmlAtom)) ? titleButton('graph-open', 'Open') : graph.mtime ? undefined : titleButton('graph-hide', 'Hide'))}
-      </Box>
-    )
+      )
+      const agentBody = !tree.length ? (
+        empty('noa', 'No agents or nested sessions yet')
+      ) : Svg ? (
+        <Box key="tree" flexDirection="column" width={inner}>
+          <Svg {...spin('tree:0', treeSvg(tree, treePx, 0), clockNow)} alt="This chat" width={treePx} height={treeHeight(0)} />
+          {tree.map((r, i) => (
+            <Box key={`ag:${i}`} flexDirection="row" alignItems="center" flexShrink={0}>
+              <Svg {...spin(`tree:${i + 1}`, treeSvg(tree, treePx, i + 1), clockNow)} alt={`${r.name}, ${r.note}`} width={treePx} height={treeHeight(0)} />
+              {openButton(i)}
+            </Box>
+          ))}
+        </Box>
+      ) : (
+        capped(tree, r => (
+          <Box key={`ag:${r.name}:${tree.indexOf(r)}`} flexDirection="row" width={inner}>
+            <Text wrap="truncate-end" color={r.working ? SECTION_COLOR.agents : undefined}>
+              {`${'   '.repeat(r.depth - 1)}${r.last ? '└─' : '├─'} ${r.name} (${r.note})`}
+            </Text>
+            {openButton(tree.indexOf(r))}
+          </Box>
+        ))
+      )
+
+      // Hook events that fired in this chat, the latest first.
+      const hooks = [...(await read($, hooksAtom)).rows].sort((a, b) => b.at - a.at)
+      const hookBody = hooks.length
+        ? capped(hooks, fired =>
+            row(
+              `h:${fired.event}:${fired.name}`,
+              [
+                icon(`h:${fired.event}:${fired.name}`, () => kindIcon('hook', false), 'hook', KIND_GLYPH.hook, SECTION_COLOR.hooks, 16),
+                <Text key="n" wrap="truncate-end">
+                  {fired.name}
+                  <Text dimColor>{`  ${fired.event}`}</Text>
+                </Text>,
+              ],
+              <Text dimColor>{`${fired.count}x`}</Text>,
+            ),
+          )
+        : empty('noh', 'No hooks have run yet')
+
+      const graph = await read($, graphAtom)
+      const graphDir = await read($, graphDirAtom)
+      const graphTall = graphHeight(graph.top.length, await read($, graphTallAtom))
+      const showGraph = await read($, graphBoxAtom)
+      const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
+      const graphBody = [
+        graph.tooBig ? (
+          empty('big', 'The graph for this folder is too large to draw here (over 24 MB).')
+        ) : graph.mtime ? (
+          Svg && graph.layout === LAYOUT ? (
+            [
+            // Across the box's whole inside, past the body's indent, so it sits in the middle.
+            <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4} marginLeft={-1} flexShrink={0}>
+              <Svg {...spin('graph', graphSvg(graph, graphPx, graphTall), clockNow)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={graphTall} />
+            </Box>,
+            <Box key="size" flexDirection="row" justifyContent="center" gap={1} width={width - 4} marginLeft={-1} flexShrink={0}>
+              {titleButton('graph-taller', 'Taller')}
+              {graphTall > GRAPH_H ? titleButton('graph-shorter', 'Shorter') : null}
+            </Box>,
+            ]
+          ) : (
+            graph.top.slice(0, 8).map((n, i) => <Text key={`g:${i}:${n.label}`} wrap="truncate-end">{`⬡ ${n.label} (${plural(n.degree, 'link')})`}</Text>)
+          )
+        ) : (
+          empty('nog', graphDir ? `No graph in ${graphDir}/graphify-out yet.` : 'No graph for this folder yet. Run /graphify . to build one.')
+        ),
+        asked ? <Text key="asked" dimColor>{`Graphify asked ${plural(asked, 'time')} in this chat`}</Text> : null,
+      ]
+
+      // The card beside the to-do list: what is happening now, and a counter per box.
+      const working = live.working || live.running.length > 0
+      const chips: Chip[] = [
+        { id: 'todo', value: plan.steps.length ? `${doneCount}/${plan.steps.length}` : '0', live: isLive('todo') },
+        { id: 'files', value: String(files.length), live: isLive('files') },
+        { id: 'agents', value: String(team.agents.length + team.sessions.length), live: team.agents.some(a => a.status === 'working') },
+        { id: 'connectors', value: String(conns.length), live: isLive('connectors') },
+        { id: 'plugins', value: String(plugins.length), live: isLive('plugins') },
+        { id: 'skills', value: String(skills.length), live: isLive('skills') },
+        { id: 'commands', value: String(commands.length), live: isLive('commands') },
+        { id: 'hooks', value: String(hooks.length), live: false },
+        // Gone with the Graphify box.
+        ...(showGraph ? [{ id: 'graph' as const, value: String(graph.nodes), links: String(graph.links), live: liveKey('graphify') }] : []),
+      ]
+      const textWidth = cardCols - 4
+      const cardPx = Math.min(CARD_W + 40, textWidth * 8)
+      // glowup's pixel pet acts out what is happening; its pose is worked out from the same state as the rest of the card.
+      const pose = petPose(petInput(live, team, await read($, petAtom)), clockNow)
+      const drawn = liveCard({ working, chips, pose })
+      const chatName = await read($, titleAtom)
+      // Both boxes sit in one stretched row, so they are always the same height.
+      const card = (
+        <Box key="now" flexDirection="column" alignItems="center" justifyContent="center" borderStyle="round" borderColor={ACCENT} paddingX={1} width={cardCols} flexShrink={0}>
+          {Svg ? (
+            (['spark', 'grid'] as const).map(part => (
+              <Svg
+                key={part}
+                // The pet runs in a frame, where the desktop plays animation, and its markup stays the same
+                // for as long as its pose does, so a redraw does not restart it.
+                {...(part === 'spark' ? { source: drawn.spark, isInteractive: true } : spin(`card:${part}`, drawn[part], clockNow))}
+                alt={{ spark: `Pixel pet: ${pose}`, grid: 'counts for each box' }[part]}
+                width={cardPx}
+                height={Math.round((cardPx * (part === 'grid' ? gridH(chips) : CARD_PARTS[part].h)) / CARD_W)}
+              />
+            ))
+          ) : (
+            [
+              <Text key="s" color={ACCENT}>{working ? '✳' : '○'}</Text>,
+              ...Array.from({ length: Math.ceil(chips.length / 2) }, (_, row) => row * 2).map(i => (
+                <Box key={`c${i}`} flexDirection="row" gap={1}>
+                  {chips.slice(i, i + 2).map(c => (
+                    <Text key={c.id} color={SECTION_COLOR[c.id]}>{`${SECTION_GLYPH[c.id]} ${c.links === undefined ? c.value : `${c.value} nodes · ${c.links} links`}`}</Text>
+                  ))}
+                </Box>
+              )),
+            ]
+          )}
+        </Box>
+      )
+
+      return (
+        <Box flexDirection="column" rowGap={1} width={width}>
+          {chatName ? (
+            <Box key="chat-name" flexDirection="row" justifyContent="center" width={width}>
+              {Svg ? (
+                <Svg source={titleSvg(chatName, Math.min(560, width * 7))} alt={chatName} width={Math.min(560, width * 7)} height={TITLE_H} />
+              ) : (
+                <Text bold color={ACCENT} wrap="truncate-end">{chatName}</Text>
+              )}
+            </Box>
+          ) : null}
+          <Box key="lead" flexDirection={beside ? 'row' : 'column'} alignItems="stretch" gap={1} width={width} flexShrink={0}>
+            {card}
+            {section('todo', 'To-do', plan.steps.length ? `${doneCount} of ${plan.steps.length}` : '', todoBody, todoCols)}
+          </Box>
+          {section('files', 'Context files', String(files.length), fileBody)}
+          {section('agents', 'Agents', String(team.agents.length + team.sessions.length), agentBody)}
+          {section('connectors', 'Connectors', String(conns.length), connectorBody)}
+          {section('plugins', 'Plugins', String(plugins.length), pluginBody)}
+          {section('skills', 'Skills', String(skills.length), skillBody)}
+          {section('commands', 'Commands', String(commands.length), commandBody)}
+          {section('hooks', 'Hooks', String(hooks.length), hookBody)}
+          {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody, width,
+            // Open once there is a graph.html; Hide while no graph is built. Never both.
+            (await read($, graphHtmlAtom)) ? titleButton('graph-open', 'Open') : graph.mtime ? undefined : titleButton('graph-hide', 'Hide'))}
+        </Box>
+      )
+    }
+    try {
+      return await draw()
+    } catch (err) {
+      // A hook that throws leaves the app's empty-pane message and no clue, so say what broke.
+      await logError($, 'draw', err)
+      const { Box, Text } = $.ui.resolve(e)
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          <Text>Live Inventory could not draw this pane.</Text>
+          <Text dimColor>{String(err instanceof Error ? err.message : err)}</Text>
+          <Text dimColor>Run /reload-plugins. If it stays, the details are in mods-logs/live-inventory.log.</Text>
+        </Box>
+      )
+    }
   })
 }
