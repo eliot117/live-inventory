@@ -12,7 +12,7 @@ const SHOWN_LINKS = 900
 /** Nodes named without pointing at them. */
 const NAMED = 6
 /** Raise when the drawing changes, so a picture kept from an older version is worked out again. */
-export const LAYOUT = 2
+export const LAYOUT = 3
 /** Few enough links to keep the light flowing along them. */
 const FLOWING = 40
 // The colours of graphify's own graph.html, one per community.
@@ -113,8 +113,8 @@ function layout(groups: number[], edges: Array<[number, number]>): Array<[number
     }
     for (let c = 0; c < count; c += 1) {
       // Pulled in harder from above and below than from the sides: the box is wide.
-      cx[c]! -= cx[c]! * 0.008 * cool
-      cy[c]! -= cy[c]! * 0.05 * cool
+      cx[c]! -= cx[c]! * 0.006 * cool
+      cy[c]! -= cy[c]! * 0.11 * cool
     }
     // No two clusters on top of each other. The smaller one gives way.
     for (let p = 0; p < count; p += 1)
@@ -136,11 +136,36 @@ function layout(groups: number[], edges: Array<[number, number]>): Array<[number
     const spots = spread(members.length, within[c]!)
     const mx = spots.reduce((sum, p) => sum + p[0], 0) / spots.length
     const my = spots.reduce((sum, p) => sum + p[1], 0) / spots.length
-    const far = Math.max(...spots.map(p => Math.hypot(p[0] - mx, p[1] - my))) || 1
-    return spots.map(p => [((p[0] - mx) / far) * radius[c]!, ((p[1] - my) / far) * radius[c]!] as const)
+    // Sized by all but the outermost tenth, and those are pulled in: one loose node must not shrink its cluster.
+    const reach = spots.map(p => Math.hypot(p[0] - mx, p[1] - my)).sort((a, b) => a - b)
+    const far = reach[Math.floor((reach.length - 1) * 0.9)] || reach[reach.length - 1] || 1
+    return spots.map(p => {
+      const out = Math.hypot(p[0] - mx, p[1] - my)
+      const by = (out > far * 1.1 ? (far * 1.1) / out : 1) / far
+      return [(p[0] - mx) * by * radius[c]!, (p[1] - my) * by * radius[c]!] as const
+    })
   })
   const round = (v: number) => Math.round(v * 1000) / 1000
   return groups.map((_, i) => [round(cx[of[i]!]! + inside[of[i]!]![local[i]!]![0]), round(cy[of[i]!]! + inside[of[i]!]![local[i]!]![1])])
+}
+
+/**
+ * Which nodes to draw. A large graph's best connected nodes can come from dozens of communities, which reads as confetti,
+ * so only the most linked communities are drawn: as many as there are colours, none taking more than its share.
+ */
+function choose<T extends { group: number; degree: number }>(ranked: T[]) {
+  const weight = new Map<number, number>()
+  for (const n of ranked) weight.set(n.group, (weight.get(n.group) ?? 0) + n.degree)
+  if (ranked.length <= SHOWN || weight.size <= COLORS.length) return { best: ranked.slice(0, SHOWN), picked: 0 }
+  const groups = new Set([...weight].sort((a, b) => b[1] - a[1]).slice(0, COLORS.length).map(([group]) => group))
+  const share = Math.ceil((SHOWN / groups.size) * 1.8)
+  const had = new Map<number, number>()
+  const best = ranked.filter(n => {
+    if (!groups.has(n.group) || (had.get(n.group) ?? 0) >= share) return false
+    had.set(n.group, (had.get(n.group) ?? 0) + 1)
+    return true
+  })
+  return { best: best.slice(0, SHOWN), picked: groups.size }
 }
 
 /** The best connected nodes of a node-link graph, the links among them and where each sits. Null when it is not a graph. */
@@ -160,7 +185,7 @@ export function readGraph(text: string, mtime: number, names: Record<string, str
     degree.set(a, (degree.get(a) ?? 0) + 1)
     degree.set(b, (degree.get(b) ?? 0) + 1)
   }
-  const best = nodes
+  const all = nodes
     .map(n => {
       const id = String(n?.id ?? '')
       const group = Number(n?.community) || 0
@@ -168,7 +193,7 @@ export function readGraph(text: string, mtime: number, names: Record<string, str
       return { id, label: String(n?.label ?? n?.id ?? '').slice(0, 40), group, community, degree: degree.get(id) ?? 0 }
     })
     .sort((a, b) => b.degree - a.degree)
-    .slice(0, SHOWN)
+  const { best, picked } = choose(all)
   // A node with no link among those drawn floats far out and pushes the rest off centre.
   const chosen = new Set(best.map(n => n.id))
   const joined = new Set(links.filter(([a, b]) => a !== b && chosen.has(a) && chosen.has(b)).flat())
@@ -189,14 +214,15 @@ export function readGraph(text: string, mtime: number, names: Record<string, str
     edges: kept,
     mtime,
     layout: LAYOUT,
+    picked,
   }
 }
 
-export const GRAPH_H = 300
+export const GRAPH_H = 240
 const PAD_X = 30
 const PAD_Y = 24
 /** How far one direction may be stretched past the other to use the room. */
-const STRETCH = 1.35
+const STRETCH = 1.5
 
 type Spot = { x: number; y: number; r: number }
 
@@ -256,7 +282,15 @@ export function graphSvg(view: GraphView, width: number): string {
     r: big ? Math.min(7, 2.2 + Math.sqrt(n.degree) / 2) : Math.min(11, 5 + Math.sqrt(n.degree)),
   }))
   apart(spots, w)
-  const color = (group: number) => COLORS[Math.abs(group) % COLORS.length]!
+  // One colour per community, the one graphify's page gives it where no other drawn community has it.
+  const hue = new Map<number, string>()
+  for (const { group } of view.top) {
+    if (hue.has(group)) continue
+    const own = COLORS[Math.abs(group) % COLORS.length]!
+    const used = new Set(hue.values())
+    hue.set(group, used.has(own) ? (COLORS.find(c => !used.has(c)) ?? own) : own)
+  }
+  const color = (group: number) => hue.get(group)!
   const short = (label: string, most: number) => (label.length > most ? `${Array.from(label).slice(0, most - 1).join('')}…` : label)
   const flow = view.edges.length <= FLOWING
   // One path per colour keeps the picture small however many links there are. Links between communities stay faint.
@@ -284,7 +318,7 @@ export function graphSvg(view: GraphView, width: number): string {
   const dots = view.top
     .map((n, i) => `<circle cx="${spots[i]!.x.toFixed(1)}" cy="${spots[i]!.y.toFixed(1)}" r="${spots[i]!.r.toFixed(1)}" fill="${color(n.group)}"/>`)
     .join('')
-  // Names for the best connected node of each community, only where one fits without covering another.
+  // Names for the best connected node of the leading communities, only in clear space: never on a dot or another name.
   const taken: Array<[number, number, number, number]> = []
   const seen = new Set<number>()
   let names = ''
@@ -294,22 +328,39 @@ export function graphSvg(view: GraphView, width: number): string {
     const p = spots[i]!
     const text = short(n.label, 18)
     const tw = text.length * 5.8 + 4
-    const places = [
-      { x: p.x - tw / 2, y: p.y + p.r + 2 },
-      { x: p.x - tw / 2, y: p.y - p.r - 14 },
-      { x: p.x + p.r + 2, y: p.y - 6 },
-      { x: p.x - p.r - 2 - tw, y: p.y - 6 },
-    ]
-    let best: { x: number; y: number; covers: number } | null = null
-    for (const at of places) {
-      if (at.x < 0 || at.y < 0 || at.x + tw > w || at.y + 12 > GRAPH_H - 14) continue
-      if (taken.some(([ax, ay, bx, by]) => at.x < bx + 4 && at.x + tw > ax - 4 && at.y < by + 2 && at.y + 12 > ay - 2)) continue
-      const covers = spots.filter(q => q.x > at.x && q.x < at.x + tw && q.y > at.y && q.y < at.y + 12).length
-      if (!best || covers < best.covers) best = { ...at, covers }
-    }
-    if (!best) return
-    taken.push([best.x, best.y, best.x + tw, best.y + 12])
-    names += `<text x="${(best.x + tw / 2).toFixed(1)}" y="${(best.y + 10).toFixed(1)}" text-anchor="middle" ${font} font-size="11" fill="#e8e6dc" stroke="#1f1e1d" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${esc(text)}</text>`
+    const spot = [2, 9, 16, 24]
+      .flatMap(off => {
+        const d = p.r + off
+        return [
+          [p.x - tw / 2, p.y + d],
+          [p.x - tw / 2, p.y - d - 12],
+          [p.x + d, p.y - 6],
+          [p.x - d - tw, p.y - 6],
+          [p.x + d * 0.6, p.y + d * 0.6],
+          [p.x - d * 0.6 - tw, p.y + d * 0.6],
+          [p.x + d * 0.6, p.y - d * 0.6 - 12],
+          [p.x - d * 0.6 - tw, p.y - d * 0.6 - 12],
+        ] as Array<[number, number]>
+      })
+      .find(
+        ([x, y]) =>
+          x >= 0 &&
+          y >= 0 &&
+          x + tw <= w &&
+          y + 12 <= GRAPH_H - 14 &&
+          !taken.some(([ax, ay, bx, by]) => x < bx + 4 && x + tw > ax - 4 && y < by + 2 && y + 12 > ay - 2) &&
+          !spots.some(q => Math.hypot(q.x - Math.max(x, Math.min(q.x, x + tw)), q.y - Math.max(y, Math.min(q.y, y + 12))) < q.r),
+      )
+    if (!spot) return
+    const [x, y] = spot
+    taken.push([x, y, x + tw, y + 12])
+    // A name that had to sit away from its dot is tied to it by a thin line.
+    const nx = Math.max(x, Math.min(p.x, x + tw))
+    const ny = Math.max(y, Math.min(p.y, y + 12))
+    const gap = Math.hypot(p.x - nx, p.y - ny)
+    if (gap > p.r + 4)
+      names += `<path d="M${(p.x + ((nx - p.x) / gap) * p.r).toFixed(1)} ${(p.y + ((ny - p.y) / gap) * p.r).toFixed(1)}L${nx.toFixed(1)} ${ny.toFixed(1)}" stroke="#a8a69c" stroke-width="0.9"/>`
+    names += `<text class="name" x="${(x + tw / 2).toFixed(1)}" y="${(y + 10).toFixed(1)}" text-anchor="middle" ${font} font-size="11" fill="#e8e6dc" stroke="#1f1e1d" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${esc(text)}</text>`
   })
   // Drawn last, so the name shown under the pointer is above everything. A wider unseen ring is easier to point at.
   const hovers = view.top
@@ -324,7 +375,7 @@ export function graphSvg(view: GraphView, width: number): string {
       )
     })
     .join('')
-  const capped = view.nodes > view.top.length ? `<text x="4" y="${GRAPH_H - 3}" ${font} font-size="10" fill="#8f8d84">${view.top.length} most connected of ${view.nodes} nodes</text>` : ''
+  const capped = view.nodes > view.top.length ? `<text x="4" y="${GRAPH_H - 3}" ${font} font-size="10" fill="#8f8d84">${view.top.length} ${view.picked ? `of ${view.nodes} nodes, from the ${view.picked} most linked groups` : `most connected of ${view.nodes} nodes`}</text>` : ''
   const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}</style>'
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${GRAPH_H}" width="${w}" height="${GRAPH_H}">${style}${lines}${dots}${names}${capped}${hovers}</svg>`
 }

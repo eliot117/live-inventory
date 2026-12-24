@@ -631,11 +631,41 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect(spots.length).toBe(150)
   expect(Math.round(Math.min(...xs) + Math.max(...xs)), 'in the middle, across').toBe(400)
   expect(Math.round(Math.min(...ys) + Math.max(...ys)), 'in the middle, down').toBe(GRAPH_H)
-  expect(Math.max(...xs) - Math.min(...xs), 'uses the width').toBeGreaterThan(280)
+  expect(Math.max(...xs) - Math.min(...xs), 'uses the width').toBeGreaterThan(260)
   const piled = spots.flatMap((p, i) => spots.slice(i + 1).filter(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < (p[2] + q[2]) * 0.8))
   expect(piled.length, 'no dot sits on another').toBe(0)
   expect(view.layout, 'marked, so an older saved drawing is worked out again').toBe(LAYOUT)
   expect(readGraph('{"nodes": [', 1), 'broken file').toBeNull()
+})
+
+test('a graph of many communities draws the most linked ten, each in its own colour, with names in clear space', () => {
+  // Forty communities of eight; the first ten have twice the links.
+  const nodes = Array.from({ length: 320 }, (_, i) => ({ id: `n${i}`, label: `node ${i}`, community: Math.floor(i / 8) }))
+  const links = nodes.flatMap((n, i) => {
+    const first = Math.floor(i / 8) * 8
+    const tie = i === first ? [] : [{ source: n.id, target: `n${first}` }]
+    return i < 80 && i !== first + 7 ? [...tie, { source: n.id, target: `n${first + 7}` }] : tie
+  })
+  const view = readGraph(JSON.stringify({ nodes, links }), 1)!
+  expect([view.picked, new Set(view.top.map(n => n.group)).size]).toEqual([10, 10])
+  expect(view.top.every(n => n.group < 10), 'the most linked ones').toBe(true)
+  const svg = graphSvg(view, 532)
+  expect(svg).toContain(`${view.top.length} of 320 nodes, from the 10 most linked groups`)
+  const dots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="(#\w+)"/g)]
+  expect(new Set(dots.map(d => d[4])).size, 'no colour twice').toBe(10)
+  const names = [...svg.matchAll(/<text class="name" x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]*)</g)].map(m => {
+    const wide = m[3]!.length * 5.8 + 4
+    return { left: Number(m[1]) - wide / 2, right: Number(m[1]) + wide / 2, top: Number(m[2]) - 10, bottom: Number(m[2]) + 2 }
+  })
+  expect(names.length, 'a few names').toBeGreaterThan(0)
+  for (const box of names) {
+    const hit = dots.filter(d => {
+      const [x, y, r] = [Number(d[1]), Number(d[2]), Number(d[3])]
+      return Math.hypot(x - Math.max(box.left, Math.min(x, box.right)), y - Math.max(box.top, Math.min(y, box.bottom))) < r - 0.2
+    })
+    expect(hit.length, 'no name on a dot').toBe(0)
+    expect(names.filter(o => o !== box && o.left < box.right && o.right > box.left && o.top < box.bottom && o.bottom > box.top).length, 'no name on a name').toBe(0)
+  }
 })
 
 test('the pet is stretched down by one scale for the whole sprite', () => {

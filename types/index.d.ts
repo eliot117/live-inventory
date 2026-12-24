@@ -190,6 +190,8 @@ export type GraphView = {
   mtime: number
   /** Which version of the drawing worked the positions out. */
   layout?: number
+  /** How many communities the drawn nodes were taken from, when not from all of them. */
+  picked?: number
   /** The file is there but too large to draw. */
   tooBig?: boolean
 }

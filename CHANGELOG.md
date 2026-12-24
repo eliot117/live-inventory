@@ -2,6 +2,12 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.23.2] - 2026-12-24
+### Changed
+- A large graph's preview draws up to 150 nodes from its 10 most linked communities, each in its own colour, instead of the best connected nodes of dozens.
+- Names never sit on a dot; one set apart from its node has a thin line to it.
+- The preview is back to its earlier height, and the clusters spread across its width.
+
 ## [0.23.1] - 2026-12-24
 ### Fixed
 - The graph preview draws each community as its own cluster, fills and sits in the middle of the box, and keeps dots and names from covering each other. Unlinked nodes no longer float off and squash the rest.
