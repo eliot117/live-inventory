@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import { claudeDirOf, findPaths, mkdirs, removeFile } from './platform'
+import { claudeDirOf, findPaths, mkdirs, openWith, removeFile } from './platform'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan, PlanStep, PluginItem, PluginRow, Running, SkillRow, Team } from '../types'
@@ -61,6 +61,7 @@ const openKey = atom({ plugin: 'live-inventory', key: 'open' } as const, '')
 const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
 // Whether the Graphify box shows. /graphify-box turns it off and on, for every chat.
 const graphBoxAtom = atom({ plugin: 'live-inventory', key: 'graphBox' } as const, true)
+const graphHtmlAtom = atom({ plugin: 'live-inventory', key: 'graphHtml' } as const, false)
 // Sections the person closed, and the first context file row shown. Kept per chat in $.state.
 const hooksAtom = atom({ plugin: 'live-inventory', key: 'hooks' } as const, NO_HOOKS)
 const foldedAtom = atom({ plugin: 'live-inventory', key: 'folded' } as const, [] as string[])
@@ -483,9 +484,30 @@ async function readModel($: EngineInterface, id: string) {
   }
 }
 
+const graphHtmlPath = async ($: EngineInterface) => `${slashes(await $.session.cwd())}/graphify-out/graph.html`
+
+/** Opens the folder's own graph.html in the browser: the mod API has no frame to show it in the pane. */
+async function openGraphHtml($: EngineInterface) {
+  try {
+    const path = await graphHtmlPath($)
+    if (!(await $.fs.exists(path))) {
+      await update($, graphHtmlAtom, () => false)
+      $.ui.toast('graphify-out/graph.html is no longer there.')
+      return
+    }
+    const done = await openWith($, path)
+    if (done.exitCode !== 0) $.ui.toast(`Could not open graph.html: ${done.stderr.trim() || `exit ${done.exitCode}`}`)
+  } catch (err) {
+    await logError($, 'open graph', err)
+    $.ui.toast('Could not open graph.html.')
+  }
+}
+
 /** Reads graphify-out/graph.json of the chat's folder, again only when the file changed. */
 async function readGraphFile($: EngineInterface) {
   try {
+    const hasHtml = Boolean(await $.fs.exists(await graphHtmlPath($)))
+    await update($, graphHtmlAtom, () => hasHtml)
     const path = `${slashes(await $.session.cwd())}/graphify-out/graph.json`
     if (!(await $.fs.exists(path))) {
       await update($, graphAtom, () => NO_GRAPH)
@@ -1183,17 +1205,10 @@ export const register: Register = on => {
     return { element: e.element }
   })
 
-  on('ui.press', { plugin: 'live-inventory', element: 'hide' }, async ($, e) => {
-    await setHidden($, true)
-    try {
-      $.ui.toast('Live Inventory hidden. Type /inventory or open /mods to show it.')
-    } catch {
-      // The toast is only a hint.
-    }
+  on('ui.press', { plugin: 'live-inventory', element: 'graph-open' }, async ($, e) => {
+    await openGraphHtml($)
     return { element: e.element }
   })
-
-  // Connectors with no known key (an unmapped server).
   on('ui.press', { plugin: 'live-inventory' }, async ($, e, next) => {
     if (e.element.startsWith('agent-open-')) {
       await openDesk($)
@@ -1266,9 +1281,10 @@ export const register: Register = on => {
 
     // Every box has the same title row: icon and title, then the fold arrow and the count at the far right.
     // In the app the row is one drawing that spans the box, lit or not, with the arrow laid over it.
-    const header = (key: SectionId, title: string, right: string, isOpen: boolean, cols: number) => {
+    const header = (key: SectionId, title: string, right: string, isOpen: boolean, cols: number, extra?: unknown) => {
       const isLit = lit(key)
-      const stripW = Math.floor(cols * COL_PX)
+      // A button after the count takes its columns from the strip.
+      const stripW = Math.floor((extra ? cols - EXTRA_COLS : cols) * COL_PX)
       const pad = !Svg || wideFold(key, title, right, stripW) ? FOLD_PAD : ''
       // The to-do and Graphify boxes are always open, so they have no arrow.
       const fold = NO_FOLD.has(key) ? null : (
@@ -1277,10 +1293,11 @@ export const register: Register = on => {
           <Text bold>{`${pad}${isOpen ? '▼' : '►'}${pad}`}</Text>
         </Button>
       )
-      if (Svg && stripFits(title, stripW)) {
+      // Beside a button the drawn row must still hold the whole count; 82 is its icon, gaps and arrow room.
+      if (Svg && stripFits(title, stripW) && (!extra || stripW >= 82 + (title.length + right.length) * 8.5)) {
         const strip = spin(`strip:${key}`, titleStrip(key, title, right, stripW, isLit), clockNow)
         return (
-          <Box key="h" position="relative" flexDirection="row" width={cols}>
+          <Box key="h" position="relative" flexDirection="row" alignItems="center" width={cols}>
             {/* Always a frame, so lighting up does not swap one kind of picture for another. */}
             <Svg source={strip.source} isInteractive alt={`${title} box${isLit ? ', in use' : ''}`} width={stripW + stripReach(stripW)} height={STRIP_H} />
             {fold ? (
@@ -1288,6 +1305,7 @@ export const register: Register = on => {
                 {fold}
               </Box>
             ) : null}
+            {extra as never}
           </Box>
         )
       }
@@ -1301,16 +1319,18 @@ export const register: Register = on => {
             {isLive(key) ? <Text color={ACCENT}>{cols < 36 ? '●' : '● now'}</Text> : null}
             {fold}
             {right ? <Text bold color={SECTION_COLOR[key]}>{right}</Text> : null}
+            {extra as never}
           </Box>
         </Box>
       )
     }
+    const EXTRA_COLS = 9
     const empty = (key: string, text: string) => <Text key={key} dimColor>{text}</Text>
-    const section = (key: SectionId, title: string, right: string, body: unknown, cols = width) => {
+    const section = (key: SectionId, title: string, right: string, body: unknown, cols = width, extra?: unknown) => {
       const isOpen = NO_FOLD.has(key) || !folded.includes(key)
       return (
         <Box key={key} flexDirection="column" borderStyle="round" borderColor={SECTION_COLOR[key]} paddingX={1} width={cols} flexShrink={0}>
-          {header(key, title, right, isOpen, cols - 4)}
+          {header(key, title, right, isOpen, cols - 4, extra)}
           {isOpen ? (
             <Box key="body" flexDirection="column" paddingLeft={1} width={cols - 4} flexShrink={0}>
               {body as never}
@@ -1705,9 +1725,6 @@ export const register: Register = on => {
             )}
           </Box>
         ) : null}
-        <Box key="top" flexDirection="row" justifyContent="flex-end" width={width}>
-          <Button key="hide" label="Hide" dimColor onPress={() => undefined} />
-        </Box>
         <Box key="lead" flexDirection={beside ? 'row' : 'column'} alignItems="stretch" gap={1} width={width} flexShrink={0}>
           {card}
           {section('todo', 'To-do', plan.steps.length ? `${doneCount} of ${plan.steps.length}` : '', todoBody, todoCols)}
@@ -1719,7 +1736,8 @@ export const register: Register = on => {
         {section('skills', 'Skills', String(skills.length), skillBody)}
         {section('commands', 'Commands', String(commands.length), commandBody)}
         {section('hooks', 'Hooks', String(hooks.length), hookBody)}
-        {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody)}
+        {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody, width,
+          (await read($, graphHtmlAtom)) ? <Button key="graph-open" label="Open ↗" onPress={() => undefined} /> : undefined)}
       </Box>
     )
   })

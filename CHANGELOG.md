@@ -2,6 +2,13 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.20.0] - 2026-12-24
+### Added
+- An **Open ↗** button on the Graphify box opens the project's `graphify-out/graph.html` in your browser.
+
+### Removed
+- The Hide button. `/mods` still hides and shows the pane.
+
 ## [0.19.0] - 2026-12-24
 ### Changed
 - The Graphify counter on the live card spans both columns and shows nodes and links.

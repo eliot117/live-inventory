@@ -141,6 +141,8 @@ declare module 'claude-code' {
       graph: GraphView
       /** Whether the Graphify box shows; /graphify-box turns it off and on. */
       graphBox: boolean
+      /** Whether the folder has a graphify-out/graph.html to open. */
+      graphHtml: boolean
       /** Which hooks ran in this chat, from its transcript. */
       hooks: Hooks
       /** The chat's name in the sidebar; '' until it has one. */

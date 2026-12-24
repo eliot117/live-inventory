@@ -56,6 +56,9 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
   on('process.run', async ($, e) => {
     const argv = [...(e as { argv: readonly string[] }).argv]
     runs.push(argv)
+    // Windows passes the file to open in the environment.
+    const opening = (e as { env?: Record<string, string> }).env?.MODS_PATH
+    if (opening) runs.push(['MODS_PATH', opening])
     if (argv[0] === 'rm') delete files[disk(argv[2]!)]
     return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
   })
@@ -238,22 +241,37 @@ for (const surface of ['desktop', 'terminal'] as const) {
 const SW = '~/.claude/mods/switches.json'
 
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`Hide writes the shared flag, closes the pane and stops auto-open (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = {}
-    const opened: string[] = []
-    const clock = setup(on, files, opened, [])
+  test(`there is no Hide button (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const clock = setup(on, {}, [], [])
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
-    expect(await ui.find({ key: 'hide' }), 'a Hide button').toBeDefined()
-    await ui.press({ key: 'hide' })
-    expect(JSON.parse(files[SW] ?? '{}'), 'flag written').toEqual({ 'live-inventory:hidden': true })
-    expect(opened, 'the pane closed').toContain('closed:live-inventory')
+    expect(await ui.find({ key: 'hide' }), 'no Hide button').toBeUndefined()
+  })
 
-    const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
-    await call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 't1', query: 'offer' })
+  test(`the Graphify box opens the folder's graph.html (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = { '/Users/test/vault/graphify-out/graph.html': '<html></html>' }
+    const runs: string[][] = []
+    const clock = setup(on, files, [], runs)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
-    expect(opened.slice(opened.indexOf('closed:live-inventory')), 'no auto-open while hidden').not.toContain('live-inventory')
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    await ui.press({ key: 'graph-open' })
+    expect(runs.flat().some(a => /graphify-out[\\/]graph\.html$/.test(a)), 'graph.html handed to the system').toBe(true)
+  })
+
+  test(`no graph.html, or a hidden Graphify box, means no Open button (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const clock = setup(on, files, [], [])
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    expect(await ui.find({ key: 'graph-open' }), 'no file').toBeUndefined()
+    expect(await ui.find({ text: /No graph for this folder yet/ }), 'the box still draws').toBeDefined()
+    await $.command.run({ command: 'graphify-box', args: '' } as never)
+    files['/Users/test/vault/graphify-out/graph.html'] = '<html></html>'
+    await clock.settle()
+    expect(await ui.find({ key: 'graph-open' }), 'box hidden').toBeUndefined()
   })
 
   test(`clearing the flag lets Show open the pane again (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
