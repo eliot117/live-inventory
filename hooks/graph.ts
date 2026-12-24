@@ -8,11 +8,15 @@ export const MAX_GRAPH_BYTES = 24 * 1024 * 1024
 export const READ_BYTES = 4 * 1024 * 1024
 /** The most nodes and links drawn: the best connected, so a large graph stays quick. */
 const SHOWN = 150
+// With fewer communities than this, none of them is "in the middle".
+const MIDDLE_FROM = 5
+// And the groups round the middle one are drawn in toward it by this much.
+const DRAW_IN = 0.86
 const SHOWN_LINKS = 900
 /** How tight each cluster is drawn about its middle: the room this frees is where the titles go. */
-const GATHER = 0.6
+const GATHER = 0.84
 /** Raise when the drawing changes, so a picture kept from an older version is worked out again. */
-export const LAYOUT = 4
+export const LAYOUT = 6
 /** From one light on a link to the next, in pixels. */
 const GLOW = 46
 // The colours of graphify's own graph.html, one per community.
@@ -69,8 +73,41 @@ function spread(n: number, edges: Array<[number, number]>): Array<[number, numbe
 }
 
 /** Each community as its own round cluster, linked clusters near each other, the whole wider than tall. */
+/** The community with the most links to other ones, when there are enough of them for one to sit in the middle. */
+function hubOf(groups: number[], edges: Array<[number, number]>): number | undefined {
+  if (new Set(groups).size < MIDDLE_FROM) return undefined
+  const out = new Map<number, number>()
+  for (const [a, b] of edges) {
+    const p = groups[a]!
+    const q = groups[b]!
+    if (p === q) continue
+    out.set(p, (out.get(p) ?? 0) + 1)
+    out.set(q, (out.get(q) ?? 0) + 1)
+  }
+  return [...out].sort((a, b) => b[1] - a[1])[0]?.[0]
+}
+
+/** Eases every cluster but the first toward an even share of the way round it, keeping their order. */
+function surround(cx: number[], cy: number[]) {
+  // Angles are read as if the box were as tall as it is wide.
+  const others = cx
+    .map((x, c) => ({ c, turn: Math.atan2(cy[c]! * 2, x), far: Math.hypot(x, cy[c]! * 2) }))
+    .slice(1)
+    .sort((a, b) => a.turn - b.turn)
+  const share = (Math.PI * 2) / others.length
+  const off = others.map((o, i) => o.turn - i * share)
+  const start = Math.atan2(off.reduce((sum, a) => sum + Math.sin(a), 0), off.reduce((sum, a) => sum + Math.cos(a), 0))
+  others.forEach((o, i) => {
+    const gap = start + i * share - o.turn
+    const turn = o.turn + Math.atan2(Math.sin(gap), Math.cos(gap)) * 0.08
+    cx[o.c] = Math.cos(turn) * o.far
+    cy[o.c] = (Math.sin(turn) * o.far) / 2
+  })
+}
+
 function layout(groups: number[], edges: Array<[number, number]>): Array<[number, number]> {
-  const clusters = [...new Set(groups)].map(group => groups.flatMap((g, i) => (g === group ? [i] : []))).sort((a, b) => b.length - a.length)
+  const hub = hubOf(groups, edges)
+  const clusters = [...new Set(groups)].map(group => groups.flatMap((g, i) => (g === group ? [i] : []))).sort((a, b) => Number(groups[b[0]!] === hub) - Number(groups[a[0]!] === hub) || b.length - a.length)
   const of: number[] = []
   const local: number[] = []
   clusters.forEach((members, c) =>
@@ -116,13 +153,14 @@ function layout(groups: number[], edges: Array<[number, number]>): Array<[number
       cx[c]! -= cx[c]! * 0.006 * cool
       cy[c]! -= cy[c]! * 0.11 * cool
     }
+    if (hub !== undefined) surround(cx, cy)
     // No two clusters on top of each other. The smaller one gives way.
     for (let p = 0; p < count; p += 1)
       for (let q = p + 1; q < count; q += 1) {
         const ax = cx[q]! - cx[p]!
         const ay = cy[q]! - cy[p]!
         const d = Math.sqrt(ax * ax + ay * ay) || 0.01
-        const need = radius[p]! + radius[q]! + 2.4
+        const need = radius[p]! + radius[q]! + 0.9
         if (d >= need) continue
         const push = (need - d) / d
         const share = radius[q]! / (radius[p]! + radius[q]!)
@@ -131,6 +169,13 @@ function layout(groups: number[], edges: Array<[number, number]>): Array<[number
         cx[q]! += ax * push * (1 - share)
         cy[q]! += ay * push * (1 - share)
       }
+    if (hub !== undefined) {
+      const [mx, my] = [cx[0]!, cy[0]!]
+      for (let c = 0; c < count; c += 1) {
+        cx[c]! -= mx
+        cy[c]! -= my
+      }
+    }
   }
   const inside = clusters.map((members, c) => {
     const spots = spread(members.length, within[c]!)
@@ -227,6 +272,9 @@ const STRETCH = 1.5
 const TITLE = 12
 /** How much a title is held to the outer side of its community. */
 const OUTWARD = 70
+/** How many times, and by how many pixels, two communities are eased apart to clear a title. */
+const NUDGES = 3
+const NUDGE = 12
 /** A title with another community this close straight above or below it would be read as that one's. */
 const SHADOW = 24
 /** The clear space a title tries to keep from the next one. */
@@ -265,8 +313,8 @@ function apart(spots: Spot[], w: number) {
     if (!moved) break
   }
   if (!spots.length) return
-  const shiftX = (w - Math.min(...spots.map(p => p.x)) - Math.max(...spots.map(p => p.x))) / 2
-  const shiftY = (GRAPH_H - Math.min(...spots.map(p => p.y)) - Math.max(...spots.map(p => p.y))) / 2
+  const shiftX = (w - Math.min(...spots.map(p => p.x - p.r)) - Math.max(...spots.map(p => p.x + p.r))) / 2
+  const shiftY = (GRAPH_H - Math.min(...spots.map(p => p.y - p.r)) - Math.max(...spots.map(p => p.y + p.r))) / 2
   for (const p of spots) {
     p.x += shiftX
     p.y += shiftY
@@ -292,12 +340,13 @@ function crossings(lines: Array<readonly [number, number, number, number]>, left
   return count
 }
 
-type Title = { group: number; text: string; x: number; y: number; wide: number }
+/** `beside` is the community a title is still too close above or below, when there is one. */
+type Title = { group: number; text: string; x: number; y: number; wide: number; beside?: number }
 
 /**
  * A title beside each community: never on another title, on no dot wherever there is room, and across as few links as can be.
  */
-function titlesFor(view: GraphView, spots: Spot[], w: number): Title[] {
+function titlesFor(view: GraphView, spots: Spot[], w: number, twice = false): Title[] {
   const members = new Map<number, number[]>()
   view.top.forEach((n, i) => members.set(n.group, [...(members.get(n.group) ?? []), i]))
   const lines = view.edges.map(([a, b]) => [spots[a]!.x, spots[a]!.y, spots[b]!.x, spots[b]!.y] as const)
@@ -305,7 +354,7 @@ function titlesFor(view: GraphView, spots: Spot[], w: number): Title[] {
   // The smallest first: they have the fewest places that still read as theirs.
   const clusters = [...members].sort((a, b) => b[1].length - a[1].length).slice(0, COLORS.length).reverse()
   // Twice round: the second time each title is placed again knowing where all the others are.
-  for (const [group, ids] of [...clusters, ...clusters]) {
+  for (const [group, ids] of twice ? [...clusters, ...clusters] : clusters) {
     const old = placed.findIndex(o => o.group === group)
     if (old >= 0) placed.splice(old, 1)
     const name = view.top[ids[0]!]!.community
@@ -317,21 +366,22 @@ function titlesFor(view: GraphView, spots: Spot[], w: number): Title[] {
     const out = Math.hypot(mx - w / 2, my - GRAPH_H / 2) || 1
     const ox = (mx - w / 2) / out
     const oy = (my - GRAPH_H / 2) / out
-    const reach = 40
+    const reach = 36
     const left = Math.max(1, Math.min(...own.map(p => p.x)) - wide - reach)
     const right = Math.min(w - wide - 1, Math.max(...own.map(p => p.x)) + reach)
     const top = Math.max(1, Math.min(...own.map(p => p.y)) - TITLE - reach)
     const bottom = Math.min(GRAPH_H - TITLE - 1, Math.max(...own.map(p => p.y)) + reach)
-    let best: { x: number; y: number; cost: number } | null = null
+    let best: { x: number; y: number; cost: number; beside?: number } | null = null
     // Only links that reach the searched patch can cross a title put there.
     const close = lines.filter(([x0, y0, x1, y1]) => Math.max(x0, x1) >= left && Math.min(x0, x1) <= right + wide && Math.max(y0, y1) >= top && Math.min(y0, y1) <= bottom + TITLE)
-    for (let y = top; y <= bottom; y += 5)
-      for (let x = left; x <= right; x += 5) {
+    for (let y = top; y <= bottom; y += 6)
+      for (let x = left; x <= right; x += 6) {
         if (placed.some(o => x < o.x + o.wide + 3 && x + wide + 3 > o.x && y < o.y + TITLE && y + TITLE > o.y)) continue
         let near = Infinity
         let next = Infinity
         let covered = 0
         let shadow = Infinity
+        let under = group
         for (let i = 0; i < spots.length; i += 1) {
           const p = spots[i]!
           const ax = p.x < x ? x - p.x : p.x > x + wide ? p.x - x - wide : 0
@@ -341,7 +391,10 @@ function titlesFor(view: GraphView, spots: Spot[], w: number): Title[] {
           if (view.top[i]!.group === group) near = Math.min(near, far)
           else {
             next = Math.min(next, far)
-            if (ax - p.r < 6) shadow = Math.min(shadow, ay - p.r)
+            if (ax - p.r < 6 && ay - p.r < shadow) {
+              shadow = ay - p.r
+              under = view.top[i]!.group
+            }
           }
         }
         // A title nearer another community than its own would be read as that one's.
@@ -357,14 +410,46 @@ function titlesFor(view: GraphView, spots: Spot[], w: number): Title[] {
         // Links are counted last, only for a place that could still win.
         if (best && cost >= best.cost) continue
         const total = cost + crossings(close, x, y, x + wide, y + TITLE) * 3
-        if (!best || total < best.cost) best = { x, y, cost: total }
+        if (!best || total < best.cost) best = { x, y, cost: total, beside: shadow < SHADOW ? under : undefined }
       }
-    if (best) placed.push({ group, text, x: best.x, y: best.y, wide })
+    if (best) placed.push({ group, text, x: best.x, y: best.y, wide, beside: best.beside })
   }
   return placed
 }
 
 let last: { key: string; svg: string } | null = null
+
+/**
+ * Places the titles. Where one can only sit above or below another community, just those two are eased apart and it is
+ * placed again, so the rest of the drawing keeps its own spacing. The clearest round is kept.
+ */
+function clearTitles(view: GraphView, spots: Spot[], w: number): Title[] {
+  let kept: { titles: Title[]; at: Array<[number, number]>; bad: number } | null = null
+  for (let round = 0; round < NUDGES; round += 1) {
+    const titles = titlesFor(view, spots, w)
+    const bad = titles.filter(o => o.beside !== undefined)
+    if (!kept || bad.length < kept.bad) kept = { titles, at: spots.map(p => [p.x, p.y]), bad: bad.length }
+    if (!bad.length) break
+    for (const o of bad) {
+      const own = spots.filter((_, i) => view.top[i]!.group === o.group)
+      const other = spots.filter((_, i) => view.top[i]!.group === o.beside)
+      const mid = (of: 'x' | 'y', list: Spot[]) => list.reduce((sum, p) => sum + p[of], 0) / list.length
+      const ax = mid('x', own) - mid('x', other)
+      const ay = mid('y', own) - mid('y', other)
+      const d = Math.hypot(ax, ay) || 1
+      for (const [list, way] of [[own, 1], [other, -1]] as const)
+        for (const p of list) {
+          p.x += (ax / d) * way * NUDGE
+          p.y += (ay / d) * way * NUDGE
+        }
+    }
+    apart(spots, w)
+  }
+  kept!.at.forEach(([x, y], i) => Object.assign(spots[i]!, { x, y }))
+  // Placed once more knowing where all the others are, unless that leaves more of them beside another community.
+  const again = titlesFor(view, spots, w, true)
+  return again.filter(o => o.beside !== undefined).length > kept!.bad ? kept!.titles : again
+}
 
 /** The graph fitted to the box, a title by each community. Pointing at a node shows its name. */
 export function graphSvg(view: GraphView, width: number): string {
@@ -407,7 +492,27 @@ function drawGraph(view: GraphView, width: number): string {
     const [from, to] = before[axis]
     if (hi > lo) for (const p of spots) p[axis] = from + ((p[axis] - lo) / (hi - lo)) * (to - from)
   }
+  const hub = hubOf(view.top.map(n => n.group), view.edges)
+  if (hub !== undefined) {
+    const groups = [...new Set(view.top.map(n => n.group))].map(group => ({ group, own: spots.filter((_, i) => view.top[i]!.group === group) }))
+    for (const [axis, size, pad] of [['x', w, PAD_X], ['y', GRAPH_H, PAD_Y]] as const) {
+      const mids = groups.map(g => g.own.reduce((sum, p) => sum + p[axis], 0) / g.own.length)
+      const at = mids[groups.findIndex(g => g.group === hub)]!
+      const [lo, hi] = span(axis)
+      // Groups move whole, so their shapes hold: each side of the hub is opened out to its own edge.
+      const below = Math.min(...mids)
+      const above = Math.max(...mids)
+      const down = at > below ? (size / 2 - pad - (below - lo)) / (at - below) : 0
+      const up = above > at ? (size / 2 - pad - (hi - above)) / (above - at) : 0
+      groups.forEach((g, i) => {
+        const mid = mids[i]!
+        const by = size / 2 + (mid - at) * Math.max(0, mid < at ? down : up) * DRAW_IN - mid
+        for (const p of g.own) p[axis] += by
+      })
+    }
+  }
   apart(spots, w)
+  const titles = clearTitles(view, spots, w)
   // One colour per community, the one graphify's page gives it where no other drawn community has it.
   const hue = new Map<number, string>()
   for (const { group } of view.top) {
@@ -449,9 +554,23 @@ function drawGraph(view: GraphView, width: number): string {
   const dots = view.top
     .map((n, i) => `<circle cx="${spots[i]!.x.toFixed(1)}" cy="${spots[i]!.y.toFixed(1)}" r="${spots[i]!.r.toFixed(1)}" fill="${color(n.group)}"/>`)
     .join('')
-  const names = titlesFor(view, spots, w)
+  // A title that could still be taken for a neighbour's, or sits away from its dots, is tied to the nearest of them.
+  const tie = (o: Title) => {
+    const ends = spots
+      .filter((_, i) => view.top[i]!.group === o.group)
+      .map(p => {
+        const x = Math.max(o.x, Math.min(p.x, o.x + o.wide))
+        const y = Math.max(o.y, Math.min(p.y, o.y + TITLE))
+        return { p, x, y, gap: Math.hypot(p.x - x, p.y - y) }
+      })
+      .sort((a, b) => a.gap - b.gap)[0]!
+    if (ends.gap - ends.p.r < (o.beside === undefined ? 14 : 4)) return ''
+    return `<path d="M${ends.x.toFixed(1)} ${ends.y.toFixed(1)}L${ends.p.x.toFixed(1)} ${ends.p.y.toFixed(1)}" stroke="${color(o.group)}" stroke-width="1" stroke-dasharray="2 2"/>`
+  }
+  const names = titles
     .map(
       o =>
+        tie(o) +
         `<text class="name" x="${(o.x + o.wide / 2).toFixed(1)}" y="${(o.y + 9.5).toFixed(1)}" text-anchor="middle" ${font} font-size="10.5" font-weight="600" fill="${color(o.group)}" stroke="#1f1e1d" stroke-width="2.5" paint-order="stroke" stroke-linejoin="round">${esc(o.text)}</text>`,
     )
     .join('')

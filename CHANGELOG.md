@@ -2,6 +2,13 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.23.5] - 2026-12-24
+### Changed
+- In a graph with five or more communities, the one with the most links to the others is drawn in the middle, with the rest round it.
+
+### Fixed
+- The graph preview sits in the exact middle of its box, and the node and link count stands a little further right.
+
 ## [0.23.4] - 2026-12-24
 ### Changed
 - Links in the graph preview are a little thicker and stronger, and the community titles keep further apart, on the outer side of their community where there is room.

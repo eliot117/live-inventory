@@ -361,7 +361,8 @@ export const COL_PX = 7.5
  * The app's columns run a little wider than COL_PX, so the drawing reaches this much further right.
  * Only the lit rectangle uses it: the gap to the box's border then matches the one on the left.
  */
-export const stripReach = (width: number) => Math.round(width * 0.03)
+// The Graphify strip is a few pixels longer, so its count stands nearer the button beside it.
+export const stripReach = (width: number, id?: SectionId) => Math.round(width * 0.03) + (id === 'graph' ? 4 : 0)
 
 /** The narrowest strip that holds this title. Anything narrower keeps the ordinary title row. */
 export const stripFits = (title: string, width: number) => width >= STRIP_TEXT_X + title.length * STRIP_CHAR + 12
@@ -395,7 +396,7 @@ export const arrowInset = (id: SectionId, title: string, right: string, width: n
  */
 export function titleStrip(id: SectionId, title: string, right: string, width: number, lit: boolean): string {
   const w = Math.round(width)
-  const full = w + stripReach(w)
+  const full = w + stripReach(w, id)
   const color = SECTION_COLOR[id]
   const label = (x: number, anchor: string, said: string) =>
     `<text x="${x}" y="22" text-anchor="${anchor}" ${FONT} font-size="13" font-weight="700" fill="${color}">${esc(said)}</text>`
@@ -409,6 +410,6 @@ export function titleStrip(id: SectionId, title: string, right: string, width: n
       iconAt(id, 6, 4, 26, color, 2) +
       label(STRIP_TEXT_X, 'start', title) +
       // The Graphify count stands a little further right, still inside the lit rectangle.
-      label(id === 'graph' ? full - 4 : w - STRIP_END, 'end', stripCount(title, right, w)),
+      label(id === 'graph' ? full - 3 : w - STRIP_END, 'end', stripCount(title, right, w)),
   )
 }

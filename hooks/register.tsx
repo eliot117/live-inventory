@@ -1373,7 +1373,7 @@ export const register: Register = on => {
         return (
           <Box key="h" position="relative" flexDirection="row" alignItems="center" width={cols}>
             {/* Always a frame, so lighting up does not swap one kind of picture for another. */}
-            <Svg source={strip.source} isInteractive alt={`${title} box${isLit ? ', in use' : ''}`} width={stripW + stripReach(stripW)} height={STRIP_H} />
+            <Svg source={strip.source} isInteractive alt={`${title} box${isLit ? ', in use' : ''}`} width={stripW + stripReach(stripW, key)} height={STRIP_H} />
             {fold ? (
               <Box position="absolute" top={0} bottom={0} right={arrowInset(key, title, right, stripW) / COL_PX} flexDirection="column" justifyContent="center">
                 {fold}
@@ -1737,7 +1737,7 @@ export const register: Register = on => {
       ) : graph.mtime ? (
         Svg && graph.layout === LAYOUT ? (
           // Across the box's whole inside, past the body's indent, so it sits in the middle.
-          <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4}>
+          <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4} marginLeft={-1} flexShrink={0}>
             <Svg {...spin('graph', graphSvg(graph, graphPx), clockNow)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={GRAPH_H} />
           </Box>
         ) : (
