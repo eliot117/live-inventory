@@ -1702,7 +1702,10 @@ export const register: Register = on => {
         empty('big', 'The graph for this folder is too large to draw here (over 4 MB).')
       ) : graph.mtime ? (
         Svg ? (
-          <Svg key="graph" {...spin('graph', graphSvg(graph, boxPx), clockNow)} alt={`Graph of ${graph.top.map(n => n.label).join(', ')}`} width={boxPx} height={GRAPH_H} />
+          // Across the box's whole inside, past the body's indent, so it sits in the middle.
+          <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4} marginLeft={-1}>
+            <Svg {...spin('graph', graphSvg(graph, boxPx), clockNow)} alt={`Graph of ${graph.top.map(n => n.label).join(', ')}`} width={boxPx} height={GRAPH_H} />
+          </Box>
         ) : (
           graph.top.slice(0, 8).map((n, i) => <Text key={`g:${i}:${n.label}`} wrap="truncate-end">{`⬡ ${n.label} (${plural(n.degree, 'link')})`}</Text>)
         )

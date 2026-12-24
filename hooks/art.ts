@@ -408,6 +408,7 @@ export function titleStrip(id: SectionId, title: string, right: string, width: n
       : '') +
       iconAt(id, 6, 4, 26, color, 2) +
       label(STRIP_TEXT_X, 'start', title) +
-      label(w - STRIP_END, 'end', stripCount(title, right, w)),
+      // The Graphify count stands a little further right, still inside the lit rectangle.
+      label(id === 'graph' ? full - 4 : w - STRIP_END, 'end', stripCount(title, right, w)),
   )
 }

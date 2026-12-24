@@ -61,6 +61,14 @@ export function graphSvg(view: GraphView, width: number): string {
     return { x: cx + Math.cos(turn) * (w / 2 - 60), y: cy + Math.sin(turn) * (GRAPH_H / 2 - 34), r: Math.min(11, 5 + Math.sqrt(n.degree)) }
   })
   const color = (group: number) => COLORS[Math.abs(group) % COLORS.length]!
+  const short = (label: string) => (label.length > 16 ? `${Array.from(label).slice(0, 15).join('')}…` : label)
+  // Shift the whole drawing so that what is drawn, names included, sits in the middle of the picture.
+  const edges = spots.map((p, i) => {
+    const half = Math.max(p.r, (short(view.top[i]!.label).length * 5.2) / 2)
+    return { left: p.x - half, right: p.x + half, top: p.y - p.r, bottom: p.y + p.r + 14 }
+  })
+  const dx = edges.length ? cx - (Math.min(...edges.map(e => e.left)) + Math.max(...edges.map(e => e.right))) / 2 : 0
+  const dy = edges.length ? cy - (Math.min(...edges.map(e => e.top)) + Math.max(...edges.map(e => e.bottom))) / 2 : 0
   const lines = view.edges
     .map(([a, b]) => {
       const p = spots[a]
@@ -78,12 +86,12 @@ export function graphSvg(view: GraphView, width: number): string {
   const dots = view.top
     .map((n, i) => {
       const p = spots[i]!
-      const label = n.label.length > 16 ? `${Array.from(n.label).slice(0, 15).join('')}…` : n.label
+      const label = short(n.label)
       return (
         `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.r.toFixed(1)}" fill="${color(n.group)}"/>` +
         `<text x="${p.x.toFixed(1)}" y="${(p.y + p.r + 11).toFixed(1)}" text-anchor="middle" font-family="-apple-system, Segoe UI, Arial, sans-serif" font-size="10" fill="#8f8d84">${esc(label)}</text>`
       )
     })
     .join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${GRAPH_H}" width="${w}" height="${GRAPH_H}">${lines}${dots}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${GRAPH_H}" width="${w}" height="${GRAPH_H}"><g transform="translate(${dx.toFixed(1)} ${dy.toFixed(1)})">${lines}${dots}</g></svg>`
 }
