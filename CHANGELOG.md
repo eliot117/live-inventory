@@ -2,6 +2,15 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.28.1] - 2026-12-24
+### Changed
+- The count on the Graphify box ends with **folder** or **session**, naming the graph shown.
+- The count stands 2px nearer the button beside it.
+- While a graph is showing, neither build button is shown. A build still running keeps its button.
+
+### Fixed
+- The graph preview is centred between the box's borders at every pane width. It sat further right the wider the pane.
+
 ## [0.28.0] - 2026-12-24
 ### Added
 - A session graph shows in every chat of its family: the box reads `~/.claude/graphify-sessions.json`, by this chat's id or the ids of the chats it came from. The box says **Session graph (shared)**, the **session** button is not shown, and `/graphify-box path session` means that folder.

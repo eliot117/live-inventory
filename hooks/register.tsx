@@ -7,7 +7,7 @@ import type { GraphView } from '../types'
 import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
 import { GRAPH_H, graphHeight, LAYOUT, MAX_GRAPH_BYTES, MOST_LINKS, MOST_NODES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
-import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, shifted, COL_PX, STRIP_H, LAP_MS } from './art'
+import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
 import { NEEDS_YOU, isTestCommand, kindOf, petPose, poseExpires, type PetInput } from './pet'
 import { CONNECTOR_NAMES, connectorName as nameOf, splitTool } from './connectors'
@@ -659,6 +659,13 @@ async function graphSource($: EngineInterface, found: boolean): Promise<string> 
   const kind = out === session ? 'Session graph' : 'Folder graph'
   const other = out !== session && (await ownSessionDir($)) ? ' · /graphify-box path session shows the session graph' : ''
   return `${kind}: ${short(out)}${other}`
+}
+/** Which of the two builds made the graph in this graphify-out: a session graph is one a chat family listed. */
+async function graphKind($: EngineInterface, out: string): Promise<BuildKind> {
+  const dir = out.replace(/\/graphify-out$/, '')
+  if (dir.endsWith('/graphify-session')) return 'session'
+  const listed = Object.values(await sessionMap($)).some(entry => folderOf(entry?.folder).toLowerCase() === dir.toLowerCase())
+  return listed ? 'session' : 'folder'
 }
 const graphHtmlPath = async ($: EngineInterface) => `${await graphOut($)}/graph.html`
 
@@ -2061,8 +2068,6 @@ export const register: Register = on => {
       const tree = treeOf(team)
       const boxPx = Math.min(560, inner * 7)
       const graphPx = Math.min(840, inner * 7)
-      // The app's box is this much wider than its columns; the title row reaches it, and the graph is centred in it too.
-      const graphShift = stripReach(Math.floor((width - 4) * COL_PX), 'graph')
       // Each agent line ends in an Open button for Helper Desk, held at the right edge of the box.
       const treePx = Math.min(boxPx, Math.max(220, Math.floor(inner * COL_PX) - OPEN_PX))
       const openButton = (i: number) => (
@@ -2123,9 +2128,10 @@ export const register: Register = on => {
         ) : graph.mtime ? (
           Svg && graph.layout === LAYOUT ? (
             [
-            // Across the box's whole inside, past the body's indent, so it sits in the middle.
-            <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4} marginLeft={-1} flexShrink={0}>
-              <Svg {...spin('graph', shifted(graphSvg(graph, graphPx, graphTall), graphShift), clockNow, true)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx + graphShift} height={graphTall} />
+            // As wide as the box's inside, so the picture is centred between its borders. The app draws a
+            // border a pixel wide, not a column, so the inside is two columns short of the box, not four.
+            <Box key="graph" flexDirection="row" justifyContent="center" width={width - 2} marginLeft={-1} flexShrink={0}>
+              <Svg {...spin('graph', graphSvg(graph, graphPx, graphTall), clockNow, true)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={graphTall} />
             </Box>,
             ]
           ) : (
@@ -2142,10 +2148,11 @@ export const register: Register = on => {
       // Open once there is a graph.html; Hide while no graph is built. Never both.
       const last = (await read($, graphHtmlAtom)) ? 'Open' : graph.mtime ? '' : 'Hide'
       const built = await read($, builtAtom)
-      const kinds = BUILD_KINDS.filter(kind => build.kind === kind || !built[kind])
+      // With a graph showing there is nothing to build from here; a build still running keeps its button.
+      const kinds = BUILD_KINDS.filter(kind => build.kind === kind || (!graph.mtime && !built[kind]))
       const labels = [...kinds.map(kind => (build.kind === kind ? 'creating' : kind)), ...(last ? [last] : [])]
       const buttonCols = labels.reduce((sum, label) => sum + label.length + 5, 0)
-      const graphCount = graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : ''
+      const graphCount = graph.nodes ? `${graph.nodes} nodes · ${graph.links} links · ${await graphKind($, await graphOut($))}` : ''
       // The title row keeps its name and whole count beside the buttons, or they go on the row under it.
       const inTitle = Math.floor((width - 4 - buttonCols) * COL_PX) >= 82 + (8 + graphCount.length) * 8.5
       const buttons = (

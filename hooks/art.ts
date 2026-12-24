@@ -366,17 +366,16 @@ export const COL_PX = 7.5
 // The Graphify strip is a few pixels longer, so its count stands nearer the button beside it.
 export const stripReach = (width: number, id?: SectionId) => Math.round(width * 0.03) + (id === 'graph' ? 4 : 0)
 
-/** A picture with `by` px of nothing on its left, so that centred in a row it lands `by / 2` further right. */
-export const shifted = (svg: string, by: number) =>
-  svg.replace(/viewBox="0 0 (\d+) (\d+)" width="\d+"/, (_, w: string, h: string) => `viewBox="${-by} 0 ${Number(w) + by} ${h}" width="${Number(w) + by}"`)
-
 /** The narrowest strip that holds this title. Anything narrower keeps the ordinary title row. */
 export const stripFits = (title: string, width: number) => width >= STRIP_TEXT_X + title.length * STRIP_CHAR + 12
 
 /** The count that fits beside the title: as written, then cut short, then none. */
-function stripCount(title: string, right: string, width: number): string {
-  const room = width - STRIP_TEXT_X - title.length * STRIP_CHAR - 10 - STRIP_END - STRIP_ARROW
-  return [right, right.replace(' of ', '/').split(' · ')[0]!].find(r => r.length * STRIP_CHAR <= room) ?? ''
+function stripCount(title: string, right: string, width: number, arrow = STRIP_ARROW, char = STRIP_CHAR): string {
+  const room = width - STRIP_TEXT_X - title.length * STRIP_CHAR - 10 - STRIP_END - arrow
+  const parts = right.replace(' of ', '/').split(' · ')
+  // Three parts (nodes, links, which graph) lose the middle one first.
+  const short = parts.length > 2 ? `${parts[0]} · ${parts.at(-1)}` : parts[0]!
+  return [right, short, parts[0]!].find(r => r.length * char <= room) ?? ''
 }
 
 /** Whether a wide fold button fits between the title and the arrow's place. */
@@ -416,6 +415,7 @@ export function titleStrip(id: SectionId, title: string, right: string, width: n
       iconAt(id, 6, 4, 26, color, 2) +
       label(STRIP_TEXT_X, 'start', title) +
       // The Graphify count stands a little further right, still inside the lit rectangle.
-      label(id === 'graph' ? full - 4 : w - STRIP_END, 'end', stripCount(title, right, w)),
+      // The graph box has no fold arrow, so its longer count gets that room, at what its digits really take up.
+      label(id === 'graph' ? full - 2 : w - STRIP_END, 'end',id === 'graph' ? stripCount(title, right, full, 0, 7.5) : stripCount(title, right, w)),
   )
 }

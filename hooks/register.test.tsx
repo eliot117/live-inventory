@@ -318,7 +318,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await clock.settle()
       expect(await ui.find({ type: 'Text', text: /^ {2}creating {2}$/ }), 'done').toBeUndefined()
       expect(await ui.find({ key: `graph-${kind}` }), 'its button is gone').toBeUndefined()
-      expect(await ui.find({ key: `graph-${kind === 'folder' ? 'session' : 'folder'}` }), 'the other stays').toBeDefined()
+      expect(await ui.find({ key: `graph-${kind === 'folder' ? 'session' : 'folder'}` }), 'the other goes too: a graph is showing').toBeUndefined()
       expect(await ui.find({ text: /ended without a graph/ }), 'no error').toBeUndefined()
       if (kind === 'folder') expect(await ui.find({ text: /Folder graph/ }), 'shows the new graph').toBeDefined()
       else expect(await ui.find({ text: /Chosen graph/ }), 'no chosen-graph line').toBeUndefined()
@@ -364,6 +364,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(await ui.find({ text: /made no graph/ }), 'a graph made after all takes the message away').toBeUndefined()
 
+    delete files['/Users/test/vault/graphify-out/graph.json']
+    await clock.advance(3000)
+    await clock.settle()
     await ui.press({ key: 'graph-session' })
     await clock.settle()
     await $.session.start({ source: 'resume', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
@@ -394,7 +397,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
       const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
       const line = c.found ? /Session graph \(shared\): \/Users\/other\/fam/ : /Folder graph: vault\/graphify-out/
       expect(await ui.find({ text: line }), 'the footer names the graph').toBeDefined()
-      expect(Boolean(await ui.find({ key: 'graph-session' })), 'session button only without a family graph').toBe(!c.found)
+      expect(await ui.find({ key: 'graph-session' }), 'no build button while a graph shows').toBeUndefined()
+      const counted = new RegExp(`links? · ${c.found ? 'session' : 'folder'}`)
+      if (surface === 'desktop') expect((await titleRows(ui)).some(r => counted.test(String(r.props.source))), 'the header says which graph').toBe(true)
+      else expect(await ui.find({ text: counted }), 'the header says which graph').toBeDefined()
       const box = async (args: string) => ((await $.command.run({ command: 'graphify-box', args } as never)) as { text?: string }).text
       expect(await box('path session'), 'session means the family folder').toMatch(c.found ? /\/Users\/other\/fam\/graphify-out/ : /vault\/graphify-session\/graphify-out/)
       expect(await box('path clear')).toMatch(c.found ? /share/ : /own folder/)
@@ -1240,6 +1246,11 @@ test('every other circle is drawn the same way as the logo', () => {
   expect(spin('box', sectionIcon('agents', false), 3000).isInteractive, 'at rest, a plain picture').toBe(false)
 })
 
+test('a narrow title keeps the node count and which graph it is', () => {
+  const drawn = titleStrip('graph', 'Graphify', '121 nodes · 201 links · folder', 270, false)
+  expect(drawn).toContain('121 nodes · folder<')
+})
+
 test('the lit title strip never lets the count run into the title', () => {
   expect(stripFits('To-do', 42), 'too narrow: the ordinary title row stays').toBe(false)
   expect(titleStrip('todo', 'To-do', '3 of 12', 300, true)).toContain('>3 of 12</text>')
@@ -1269,6 +1280,8 @@ test('a folder with no graph of its own shows the session graph', { timeoutMs: 3
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
   expect(await ui.find({ text: /2 nodes . 1 link/ }), 'drawn from graphify-session').toBeDefined()
+  expect((await titleRows(ui)).concat(await ui.findAll({ type: 'Text' }) as never).some(r => /links? · session/.test(String(r.props.source ?? r.text))), 'named a session graph').toBe(true)
+  expect(await ui.find({ key: 'graph-folder' }), 'a graph shows: nothing to build').toBeUndefined()
 })
 
 type Dollar = Parameters<NonNullable<Parameters<typeof test>[2]>>[0]
@@ -1355,11 +1368,10 @@ test('a waiting or pending agent holds the build open', { timeoutMs: 30000 }, as
 
 test('a graph that arrives after the failure is shown, and said once', { timeoutMs: 30000 }, async ($, on) => {
   buildHooks(on, () => [])
-  const files: Record<string, string> = {
-    [FAMILY_LIST]: JSON.stringify({ sid: { folder: '/Users/other/fam' } }),
-    '/Users/other/fam/graphify-out/graph.json': graphOf(3),
-  }
-  const { ui, clock, said, tick } = await start($, on, files)
+  const files: Record<string, string> = {}
+  const { ui, clock, said, tick, box } = await start($, on, files)
+  await box('path empty')
+  await clock.settle()
   await ui.press({ key: 'graph-folder' })
   await clock.settle()
   await asked($)
@@ -1370,7 +1382,7 @@ test('a graph that arrives after the failure is shown, and said once', { timeout
   files[FOLDER] = graphOf(2)
   await tick(2)
   expect(await ui.find({ text: /made no graph/ }), 'the message goes').toBeUndefined()
-  expect(await ui.find({ text: /Session graph \(shared\)/ }), 'the box turns from the family graph to the new one').toBeUndefined()
+  expect((await titleRows(ui)).some(r => /2 nodes · 1 links · folder/.test(String(r.props.source))), 'the box turns from the chosen folder to the new graph').toBe(true)
   expect(said).toEqual(['Live Inventory: graph built: 2 nodes, 1 link, folder'])
 })
 
@@ -1389,12 +1401,15 @@ test("a grandparent's session graph is found, in any project folder", { timeoutM
 })
 
 test("another family's session graph beside the folder does not count", { timeoutMs: 30000 }, async ($, on) => {
-  const { ui } = await start($, on, {
-    [FOLDER]: graphOf(2),
+  const files: Record<string, string> = {
     [`${VAULT}/graphify-session/graphify-out/graph.json`]: graphOf(3),
     [FAMILY_LIST]: JSON.stringify({ stranger: { folder: `${VAULT}/graphify-session` } }),
-  })
+  }
+  const { ui, tick } = await start($, on, files)
   expect(await ui.find({ key: 'graph-session' }), 'this chat has none yet').toBeDefined()
+  files[FOLDER] = graphOf(2)
+  await tick(2)
+  expect(await ui.find({ key: 'graph-session' }), 'a graph shows: nothing to build').toBeUndefined()
   expect(await ui.find({ text: /Folder graph: vault\/graphify-out/ })).toBeDefined()
   expect(await ui.find({ text: /path session shows the session graph/ })).toBeUndefined()
 })
