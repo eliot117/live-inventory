@@ -2,6 +2,11 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.29.2] - 2026-12-24
+### Changed
+- In the Graphify box, the build buttons and the word beside the node count are capitalised: Folder and Session.
+- With no graph yet, the box says to run `/graphify` and no longer lists the paths it looked for.
+
 ## [0.29.1] - 2026-12-24
 ### Changed
 - The node name that shows on hover in the Graphify box sits a little higher above its dot.

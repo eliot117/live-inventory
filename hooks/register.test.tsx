@@ -475,7 +475,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       const line = c.found ? /Session graph \(shared\): \/Users\/other\/fam/ : /Folder graph: vault\/graphify-out/
       expect(await ui.find({ text: line }), 'the footer names the graph').toBeDefined()
       expect(await ui.find({ key: 'graph-session' }), 'no build button while a graph shows').toBeUndefined()
-      const counted = new RegExp(`links? · ${c.found ? 'session' : 'folder'}`)
+      const counted = new RegExp(`links? · ${c.found ? 'Session' : 'Folder'}`)
       if (surface === 'desktop') expect((await titleRows(ui)).some(r => counted.test(String(r.props.source))), 'the header says which graph').toBe(true)
       else expect(await ui.find({ text: counted }), 'the header says which graph').toBeDefined()
       const box = async (args: string) => ((await $.command.run({ command: 'graphify-box', args } as never)) as { text?: string }).text
@@ -526,7 +526,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     expect(await ui.find({ key: 'graph-open' }), 'no file').toBeUndefined()
     expect(await ui.find({ text: /No graph for this folder yet/ }), 'the box still draws').toBeDefined()
-    expect(await ui.find({ text: /Looked for vault\/graphify-out\/graph\.json/ }), 'says where it looked').toBeDefined()
+    expect(await ui.find({ text: /Looked for/ }), 'no path line').toBeUndefined()
+    expect(await ui.find({ text: /Run \/graphify to build one\./ }), 'says how to build one').toBeDefined()
     await $.command.run({ command: 'graphify-box', args: '' } as never)
     files['/Users/test/vault/graphify-out/graph.html'] = '<html></html>'
     await clock.settle()
@@ -1357,7 +1358,7 @@ test('a folder with no graph of its own shows the session graph', { timeoutMs: 3
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'terminal', component: 'Pane', requestId: 'live-inventory', props: paneProps })
   expect(await ui.find({ text: /2 nodes . 1 link/ }), 'drawn from graphify-session').toBeDefined()
-  expect((await titleRows(ui)).concat(await ui.findAll({ type: 'Text' }) as never).some(r => /links? · session/.test(String(r.props.source ?? r.text))), 'named a session graph').toBe(true)
+  expect((await titleRows(ui)).concat(await ui.findAll({ type: 'Text' }) as never).some(r => /links? · Session/.test(String(r.props.source ?? r.text))), 'named a session graph').toBe(true)
   expect(await ui.find({ key: 'graph-folder' }), 'a graph shows: nothing to build').toBeUndefined()
 })
 
@@ -1471,7 +1472,7 @@ test('a graph that arrives after the failure is shown, and said once', { timeout
   files[FOLDER] = graphOf(2)
   await tick(2)
   expect(await ui.find({ text: /made no graph/ }), 'the message goes').toBeUndefined()
-  expect((await titleRows(ui)).some(r => /2 nodes · 1 links · folder/.test(String(r.props.source))), 'the box turns from the chosen folder to the new graph').toBe(true)
+  expect((await titleRows(ui)).some(r => /2 nodes · 1 links · Folder/.test(String(r.props.source))), 'the box turns from the chosen folder to the new graph').toBe(true)
   expect(said).toEqual(['Live Inventory: graph built: 2 nodes, 1 link, folder'])
 })
 

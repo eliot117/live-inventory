@@ -644,16 +644,16 @@ async function graphOut($: EngineInterface): Promise<string> {
 /** A path as the Graphify box writes it: from the chat's folder when it is inside it. */
 const shortPath = (cwd: string, path: string) => (path.startsWith(`${cwd}/`) || path === cwd ? `${cwd.split('/').pop()}${path.slice(cwd.length)}` : path)
 
-/** One line for the Graphify box: which graph this chat looks for, and whether it is there. */
+/** A build's name as the box writes it: Folder, Session. */
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+
+/** One line for the Graphify box: which graph it shows. Empty while there is none. */
 async function graphSource($: EngineInterface, found: boolean): Promise<string> {
   const chosen = await read($, graphDirAtom)
   const cwd = slashes(await $.session.cwd()).replace(/\/$/, '')
   const short = (path: string) => shortPath(cwd, path)
+  if (!found) return ''
   const out = await graphOut($)
-  if (!found) {
-    const also = chosen ? '' : ` or ${short(`${cwd}/graphify-session/graphify-out/graph.json`)}`
-    return `Looked for ${short(`${out}/graph.json`)}${also}: not found.`
-  }
   const session = `${cwd}/graphify-session/graphify-out`
   // A graph the person picked needs no line.
   if (chosen) return ''
@@ -2152,7 +2152,7 @@ export const register: Register = on => {
             graph.top.slice(0, 8).map((n, i) => <Text key={`g:${i}:${n.label}`} wrap="truncate-end">{`⬡ ${n.label} (${plural(n.degree, 'link')})`}</Text>)
           )
         ) : (
-          empty('nog', graphDir ? `No graph in ${graphDir}/graphify-out yet.` : 'No graph for this folder yet. Run /graphify . to build one.')
+          empty('nog', graphDir ? `No graph in ${graphDir}/graphify-out yet.` : 'No graph for this folder yet. Run /graphify to build one.')
         ),
         sourceLine ? <Text key="source" dimColor>{sourceLine}</Text> : null,
         asked ? <Text key="asked" dimColor>{`Graphify asked ${plural(asked, 'time')} in this chat`}</Text> : null,
@@ -2164,14 +2164,14 @@ export const register: Register = on => {
       const built = await read($, builtAtom)
       // With a graph showing there is nothing to build from here; a build running or failed keeps its button.
       const kinds = BUILD_KINDS.filter(kind => build.kind === kind || build.failed === kind || (!graph.mtime && !built[kind]))
-      const labels = [...kinds.map(kind => (build.kind === kind ? 'creating' : kind)), ...(last ? [last] : [])]
+      const labels = [...kinds.map(kind => (build.kind === kind ? 'creating' : capital(kind))), ...(last ? [last] : [])]
       const buttonCols = labels.reduce((sum, label) => sum + label.length + 5, 0)
       const shownKind = graph.nodes ? await graphKind($, await graphOut($)) : ''
-      let graphCount = shownKind ? `${graph.nodes} nodes · ${graph.links} links · ${shownKind}` : ''
+      let graphCount = shownKind ? `${graph.nodes} nodes · ${graph.links} links · ${capital(shownKind)}` : ''
       // The title row keeps its name and whole count beside the buttons, or they go on the row under it.
       const inTitle = Math.floor((width - 4 - buttonCols) * COL_PX) >= 82 + (8 + graphCount.length) * 8.5
       // A terminal's title row is text, which nothing shortens: a narrow one drops the link count.
-      if (!Svg && shownKind && graphCount.length > width - 16 - (inTitle ? buttonCols : 0)) graphCount = `${graph.nodes} nodes · ${shownKind}`
+      if (!Svg && shownKind && graphCount.length > width - 16 - (inTitle ? buttonCols : 0)) graphCount = `${graph.nodes} nodes · ${capital(shownKind)}`
       const buttons = (
         <Box key="buttons" flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
           {kinds.map((kind, i) => titleButton(`graph-${kind}`, labels[i]!))}
