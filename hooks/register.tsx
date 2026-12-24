@@ -1324,7 +1324,7 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const EXTRA_COLS = 9
+    const EXTRA_COLS = 7
     const empty = (key: string, text: string) => <Text key={key} dimColor>{text}</Text>
     const section = (key: SectionId, title: string, right: string, body: unknown, cols = width, extra?: unknown) => {
       const isOpen = NO_FOLD.has(key) || !folded.includes(key)
@@ -1737,7 +1737,14 @@ export const register: Register = on => {
         {section('commands', 'Commands', String(commands.length), commandBody)}
         {section('hooks', 'Hooks', String(hooks.length), hookBody)}
         {showGraph && section('graph', 'Graphify', graph.nodes ? `${graph.nodes} nodes · ${graph.links} links` : '', graphBody, width,
-          (await read($, graphHtmlAtom)) ? <Button key="graph-open" label="Open ↗" onPress={() => undefined} /> : undefined)}
+          (await read($, graphHtmlAtom)) ? (
+            // A plain button around its own box has no frame or fill; the grey shows only under the pointer.
+            <Button key="graph-open" label="Open" plain onPress={() => undefined}>
+              <Box key="graph-open-fill" paddingX={1} hover={{ backgroundColor: 'userMessageBackground' }}>
+                <Text bold color={SECTION_COLOR.graph}>Open</Text>
+              </Box>
+            </Button>
+          ) : undefined)}
       </Box>
     )
   })

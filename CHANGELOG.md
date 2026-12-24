@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.20.1] - 2026-12-24
+### Changed
+- **Open** on the Graphify box is plain green text the size of the links count, with no icon or frame; it fills light grey under the pointer.
+
 ## [0.20.0] - 2026-12-24
 ### Added
 - An **Open ↗** button on the Graphify box opens the project's `graphify-out/graph.html` in your browser.
