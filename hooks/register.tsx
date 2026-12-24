@@ -1329,13 +1329,11 @@ export const register: Register = on => {
         </Box>
       )
     }
-    const EXTRA_COLS = 7
-    // A plain button around its own box has no frame or fill; the grey shows only under the pointer.
+    const EXTRA_COLS = 9
+    // The same framed button as the agents box's Open, with green text.
     const titleButton = (key: string, label: string) => (
-      <Button key={key} label={label} plain onPress={() => undefined}>
-        <Box key={`${key}-fill`} paddingX={1} hover={{ backgroundColor: 'userMessageBackground' }}>
-          <Text bold color={SECTION_COLOR.graph}>{label}</Text>
-        </Box>
+      <Button key={key} label={label} onPress={() => undefined}>
+        <Text bold color={SECTION_COLOR.graph}>{`  ${label}  `}</Text>
       </Button>
     )
     const empty = (key: string, text: string) => <Text key={key} dimColor>{text}</Text>

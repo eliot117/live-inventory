@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.21.1] - 2026-12-24
+### Changed
+- **Open** and **Hide** on the Graphify box have the same frame as **Open** in the agents box.
+
 ## [0.21.0] - 2026-12-24
 ### Added
 - While no graph is built, a **Hide** button on the Graphify box stands where **Open** does and hides the box, the same as `/graphify-box`.
