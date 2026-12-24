@@ -143,6 +143,8 @@ declare module 'claude-code' {
       graphBox: boolean
       /** Whether the folder has a graphify-out/graph.html to open. */
       graphHtml: boolean
+      /** The folder this chat chose with `/graphify-box path`; empty for the chat's own folder. */
+      graphDir: string
       /** Which hooks ran in this chat, from its transcript. */
       hooks: Hooks
       /** The chat's name in the sidebar; '' until it has one. */

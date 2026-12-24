@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.22.0] - 2026-12-24
+### Added
+- `/graphify-box path <folder>` chooses the graph one chat shows, so chats in the same project can each have their own. `path` shows it and `path clear` goes back to the chat's own folder.
+
 ## [0.21.1] - 2026-12-24
 ### Changed
 - **Open** and **Hide** on the Graphify box have the same frame as **Open** in the agents box.

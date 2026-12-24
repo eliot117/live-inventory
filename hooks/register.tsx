@@ -62,6 +62,7 @@ const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
 // Whether the Graphify box shows. /graphify-box turns it off and on, for every chat.
 const graphBoxAtom = atom({ plugin: 'live-inventory', key: 'graphBox' } as const, true)
 const graphHtmlAtom = atom({ plugin: 'live-inventory', key: 'graphHtml' } as const, false)
+const graphDirAtom = atom({ plugin: 'live-inventory', key: 'graphDir' } as const, '')
 // Sections the person closed, and the first context file row shown. Kept per chat in $.state.
 const hooksAtom = atom({ plugin: 'live-inventory', key: 'hooks' } as const, NO_HOOKS)
 const foldedAtom = atom({ plugin: 'live-inventory', key: 'folded' } as const, [] as string[])
@@ -484,7 +485,39 @@ async function readModel($: EngineInterface, id: string) {
   }
 }
 
-const graphHtmlPath = async ($: EngineInterface) => `${slashes(await $.session.cwd())}/graphify-out/graph.html`
+/** The graphify-out this chat shows: in the folder it chose, else in its own. */
+const graphOut = async ($: EngineInterface) => `${(await read($, graphDirAtom)) || slashes(await $.session.cwd())}/graphify-out`
+const graphHtmlPath = async ($: EngineInterface) => `${await graphOut($)}/graph.html`
+
+/** A typed folder as a full path. Takes quotes, `~`, a path from the chat's folder, or the graphify-out itself. */
+async function fullFolder($: EngineInterface, typed: string) {
+  let dir = slashes(typed.trim().replace(/^["']|["']$/g, ''))
+  if (dir === '~' || dir.startsWith('~/')) dir = `${(await findPaths($)).home}${dir.slice(1)}`
+  if (!/^([a-zA-Z]:)?\//.test(dir)) dir = `${slashes(await $.session.cwd())}/${dir}`
+  const parts: string[] = []
+  for (const part of dir.split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '.' && (part !== '' || parts.length === 0)) parts.push(part)
+  }
+  if (parts.at(-1) === 'graphify-out') parts.pop()
+  return parts.join('/')
+}
+
+/** `/graphify-box path`: shows, sets or clears the folder whose graph this chat shows. */
+async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
+  const now = await read($, graphDirAtom)
+  if (!typed) return now ? `This chat shows the graph in ${now}/graphify-out. Clear it with /graphify-box path clear.` : "This chat shows the graph of its own folder. Choose another with /graphify-box path <folder>."
+  const dir = typed === 'clear' ? '' : await fullFolder($, typed)
+  // Kept with the conversation: a resume brings it back, and no other chat sees it.
+  await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
+  await update($, graphAtom, () => NO_GRAPH)
+  await readGraphFile($)
+  $.ui.invalidate('ui.render')
+  const hiddenNote = (await read($, graphBoxAtom)) ? '' : ' The Graphify box is off: /graphify-box turns it on.'
+  if (!dir) return `Back to the graph of this chat's own folder.${hiddenNote}`
+  const found = (await read($, graphAtom)).mtime ? '' : ' No graph is there yet; it shows once graphify builds one.'
+  return `This chat now shows the graph in ${dir}/graphify-out.${found}${hiddenNote}`
+}
 
 /** Opens the folder's own graph.html in the browser: the mod API has no frame to show it in the pane. */
 async function openGraphHtml($: EngineInterface) {
@@ -508,7 +541,7 @@ async function readGraphFile($: EngineInterface) {
   try {
     const hasHtml = Boolean(await $.fs.exists(await graphHtmlPath($)))
     await update($, graphHtmlAtom, () => hasHtml)
-    const path = `${slashes(await $.session.cwd())}/graphify-out/graph.json`
+    const path = `${await graphOut($)}/graph.json`
     if (!(await $.fs.exists(path))) {
       await update($, graphAtom, () => NO_GRAPH)
       return
@@ -1035,7 +1068,7 @@ export const register: Register = on => {
     // A new chat in the same process re-syncs its own Graphify-box state on the first read.
     graphBox = undefined
     await $.command.register({ name: 'inventory', description: 'Show the to-do list, files, connectors, plugins, skills and commands of this chat', immediate: true })
-    await $.command.register({ name: GRAPH_BOX_COMMAND, description: 'Turn the Graphify box in Live Inventory off or on', immediate: true })
+    await $.command.register({ name: GRAPH_BOX_COMMAND, description: 'Turn the Graphify box off or on; "path <folder>" picks the graph this chat shows', immediate: true })
     await readSwitch($)
     await keepOpen($)
     if (!switchTimer)
@@ -1060,7 +1093,9 @@ export const register: Register = on => {
     return { text: 'Opened the Live Inventory pane.' }
   })
 
-  on('command.run', { command: GRAPH_BOX_COMMAND }, async $ => {
+  on('command.run', { command: GRAPH_BOX_COMMAND }, async ($, e) => {
+    const path = /^path(?:\s+(.*))?$/.exec(String(e.args ?? '').trim())
+    if (path) return { text: await chooseGraph($, path[1]?.trim() ?? '') }
     const show = graphBox === false
     const saved = await setGraphBox($, show)
     const note = saved ? '' : ' Could not save it to switches.json, so this applies to this chat only.'
@@ -1658,9 +1693,11 @@ export const register: Register = on => {
       : empty('noh', 'No hooks have run yet')
 
     const graph = await read($, graphAtom)
+    const graphDir = await read($, graphDirAtom)
     const showGraph = await read($, graphBoxAtom)
     const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
     const graphBody = [
+      graphDir && graph.mtime ? <Text key="from" dimColor wrap="truncate-start">{`Graph from ${graphDir}`}</Text> : null,
       graph.tooBig ? (
         empty('big', 'The graph for this folder is too large to draw here (over 4 MB).')
       ) : graph.mtime ? (
@@ -1670,7 +1707,7 @@ export const register: Register = on => {
           graph.top.slice(0, 8).map((n, i) => <Text key={`g:${i}:${n.label}`} wrap="truncate-end">{`⬡ ${n.label} (${plural(n.degree, 'link')})`}</Text>)
         )
       ) : (
-        empty('nog', 'No graph for this folder yet. Run /graphify . to build one.')
+        empty('nog', graphDir ? `No graph in ${graphDir}/graphify-out yet.` : 'No graph for this folder yet. Run /graphify . to build one.')
       ),
       asked ? <Text key="asked" dimColor>{`Graphify asked ${plural(asked, 'time')} in this chat`}</Text> : null,
     ]

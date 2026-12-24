@@ -288,6 +288,41 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ text: /No graph for this folder yet/ }), 'box gone').toBeUndefined()
   })
 
+  test(`/graphify-box path picks this chat's graph, and clear goes back (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const graph = (ids: string[]) => JSON.stringify({ nodes: ids.map(id => ({ id, label: id })), links: [{ source: ids[0], target: ids[1] }] })
+    const files: Record<string, string> = {
+      '/Users/test/vault/graphify-out/graph.json': graph(['a', 'b']),
+      '/Users/test/vault/graph-a/graphify-out/graph.json': graph(['a', 'b', 'c', 'd']),
+      '/Users/test/vault/graph-a/graphify-out/graph.html': '<html></html>',
+    }
+    const runs: string[][] = []
+    const clock = setup(on, files, [], runs)
+    on('fs.stat', async ($, e) => ({ value: { size: 100, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    const box = async (args: string) => ((await $.command.run({ command: 'graphify-box', args } as never)) as { text?: string }).text
+    expect(await box('path'), 'default').toMatch(/its own folder/)
+
+    expect(await box('path "graph-a/graphify-out"'), 'set').toMatch(/vault\/graph-a\/graphify-out\.$/)
+    await clock.settle()
+    expect(await ui.find({ text: /Graph from .*graph-a/ }), 'shows where from').toBeDefined()
+    await ui.press({ key: 'graph-open' })
+    expect(runs.flat().some(a => /graph-a[\\/]graphify-out[\\/]graph\.html$/.test(a)), 'opens that graph').toBe(true)
+    expect(files[SW], 'nothing shared with other chats').toBeUndefined()
+
+    expect(await box('path nowhere'), 'missing folder').toMatch(/No graph is there yet/)
+    await clock.settle()
+    expect(await ui.find({ key: 'graph-open' }), 'no Open').toBeUndefined()
+    expect(await ui.find({ text: /No graph in .*nowhere/ }), 'box still draws').toBeDefined()
+    if (surface === 'terminal') expect(await ui.find({ text: /0 nodes · 0 links/ }), 'zero counts').toBeDefined()
+
+    expect(await box('path clear'), 'cleared').toMatch(/own folder/)
+    await clock.settle()
+    expect(await ui.find({ text: /Graph from/ }), 'default again').toBeUndefined()
+    expect(await ui.find({ text: /No graph/ }), 'own graph back').toBeUndefined()
+  })
+
   test(`clearing the flag lets Show open the pane again (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = { [SW]: JSON.stringify({ 'live-inventory:hidden': true }) }
     const opened: string[] = []
