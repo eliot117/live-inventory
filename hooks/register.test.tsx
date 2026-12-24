@@ -4,7 +4,7 @@ type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
 import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset } from './art'
-import { graphSvg, readGraph } from './graph'
+import { GRAPH_H, LAYOUT, graphSvg, readGraph } from './graph'
 const MEMORY = [
   { path: '/Users/test/vault/CLAUDE.md', type: 'Project', tokens: 500 },
   { path: '/Users/test/dev/browser-harness/SKILL.md', type: 'User', tokens: 300 },
@@ -624,10 +624,17 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect(svg).toContain('.n:hover text{opacity:1}')
   expect(svg, 'still, when there are many links').not.toContain('<animate')
   expect(svg.length, 'inside the Svg limit').toBeLessThan(131072)
-  const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)"/g)].map(m => [Number(m[1]), Number(m[2])] as const)
+  // The solid dots only: the unseen rings to point at are drawn over them.
+  const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="#/g)].map(m => [Number(m[1]), Number(m[2]), Number(m[3])] as const)
   const xs = spots.map(s => s[0])
   const ys = spots.map(s => s[1])
-  expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], 'fills the box').toEqual([34, 366, 16, 214])
+  expect(spots.length).toBe(150)
+  expect(Math.round(Math.min(...xs) + Math.max(...xs)), 'in the middle, across').toBe(400)
+  expect(Math.round(Math.min(...ys) + Math.max(...ys)), 'in the middle, down').toBe(GRAPH_H)
+  expect(Math.max(...xs) - Math.min(...xs), 'uses the width').toBeGreaterThan(280)
+  const piled = spots.flatMap((p, i) => spots.slice(i + 1).filter(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < (p[2] + q[2]) * 0.8))
+  expect(piled.length, 'no dot sits on another').toBe(0)
+  expect(view.layout, 'marked, so an older saved drawing is worked out again').toBe(LAYOUT)
   expect(readGraph('{"nodes": [', 1), 'broken file').toBeNull()
 })
 

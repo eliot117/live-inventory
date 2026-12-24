@@ -188,6 +188,8 @@ export type GraphView = {
   top: Array<{ label: string; group: number; community: string; degree: number; x: number; y: number }>
   edges: Array<[number, number]>
   mtime: number
+  /** Which version of the drawing worked the positions out. */
+  layout?: number
   /** The file is there but too large to draw. */
   tooBig?: boolean
 }

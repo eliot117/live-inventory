@@ -6,7 +6,7 @@ import type { CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan,
 import type { GraphView } from '../types'
 import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
-import { GRAPH_H, MAX_GRAPH_BYTES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
+import { GRAPH_H, LAYOUT, MAX_GRAPH_BYTES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
 import { CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
 import { NEEDS_YOU, isTestCommand, kindOf, petPose, poseExpires, type PetInput } from './pet'
@@ -55,7 +55,7 @@ const inv = atom({ plugin: 'live-inventory', key: 'inv' } as const, EMPTY)
 const NO_STEPS: Plan = { title: '', steps: [], updatedAt: 0 }
 const planAtom = atom({ plugin: 'live-inventory', key: 'plan' } as const, NO_STEPS)
 const teamAtom = atom({ plugin: 'live-inventory', key: 'team' } as const, NO_TEAM)
-const graphAtom = atom({ plugin: 'live-inventory', key: 'graph' } as const, NO_GRAPH, { shape: 'preview' })
+const graphAtom = atom({ plugin: 'live-inventory', key: 'graph' } as const, NO_GRAPH)
 const titleAtom = atom({ plugin: 'live-inventory', key: 'title' } as const, '')
 const openKey = atom({ plugin: 'live-inventory', key: 'open' } as const, '')
 const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
@@ -572,7 +572,7 @@ async function readGraphFile($: EngineInterface) {
     }
     const stat = await $.fs.stat(path)
     const had: GraphView = await read($, graphAtom)
-    if (!stat || stat.mtimeMs === had.mtime) return
+    if (!stat || (stat.mtimeMs === had.mtime && (had.tooBig || had.layout === LAYOUT))) return
     if (stat.size > MAX_GRAPH_BYTES) {
       await update($, graphAtom, () => ({ ...NO_GRAPH, mtime: stat.mtimeMs, tooBig: true }))
       return
@@ -1678,6 +1678,7 @@ export const register: Register = on => {
     const team = await read($, teamAtom)
     const tree = treeOf(team)
     const boxPx = Math.min(560, inner * 7)
+    const graphPx = Math.min(840, inner * 7)
     // Each agent line ends in an Open button for Helper Desk, held at the right edge of the box.
     const treePx = Math.min(boxPx, Math.max(220, Math.floor(inner * COL_PX) - OPEN_PX))
     const openButton = (i: number) => (
@@ -1732,12 +1733,12 @@ export const register: Register = on => {
     const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
     const graphBody = [
       graph.tooBig ? (
-        empty('big', 'The graph for this folder is too large to draw here (over 4 MB).')
+        empty('big', 'The graph for this folder is too large to draw here (over 24 MB).')
       ) : graph.mtime ? (
-        Svg ? (
+        Svg && graph.layout === LAYOUT ? (
           // Across the box's whole inside, past the body's indent, so it sits in the middle.
-          <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4} marginLeft={-1}>
-            <Svg {...spin('graph', graphSvg(graph, boxPx), clockNow)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={boxPx} height={GRAPH_H} />
+          <Box key="graph" flexDirection="row" justifyContent="center" width={width - 4}>
+            <Svg {...spin('graph', graphSvg(graph, graphPx), clockNow)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={GRAPH_H} />
           </Box>
         ) : (
           graph.top.slice(0, 8).map((n, i) => <Text key={`g:${i}:${n.label}`} wrap="truncate-end">{`⬡ ${n.label} (${plural(n.degree, 'link')})`}</Text>)

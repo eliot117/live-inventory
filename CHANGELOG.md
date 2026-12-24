@@ -2,6 +2,11 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.23.1] - 2026-12-24
+### Fixed
+- The graph preview draws each community as its own cluster, fills and sits in the middle of the box, and keeps dots and names from covering each other. Unlinked nodes no longer float off and squash the rest.
+- A preview saved by an older version is redrawn, even when `graph.json` has not changed.
+
 ## [0.23.0] - 2026-12-24
 ### Changed
 - The Graphify box draws a live preview of the graph: the 150 most connected nodes, coloured by community as in graphify's own page, with a node's name and link count on pointing at it. It redraws when `graph.json` changes, including a rebuild from outside the chat.
