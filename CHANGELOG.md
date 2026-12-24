@@ -2,6 +2,14 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.29.0] - 2026-12-24
+### Changed
+- **Open** on the Graphify box shows the graph in a new tab of the app's side panel again, and never opens your browser.
+- Where the side panel cannot show it, the box says why.
+
+### Added
+- `graphify-out/graph-panel.html`, a copy of `graph.html` with its drawing library built in, so it draws with no web access. The library is downloaded once, checked against the fingerprint in `graph.html`, and kept in `~/.claude/live-inventory/web/`.
+
 ## [0.28.1] - 2026-12-24
 ### Changed
 - The count on the Graphify box ends with **folder** or **session**, naming the graph shown.

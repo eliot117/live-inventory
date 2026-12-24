@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code'
-import { claudeDirOf, findPaths, mkdirs, openWith, removeFile } from './platform'
+import { claudeDirOf, findPaths, mkdirs, removeFile } from './platform'
+import { openInSidePanel, panelCopy } from './panel'
 import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { BuildKind, GraphBuild, CallRow, CommandUse, ConnectorRow, FileRow, Inventory, Live, Plan, PlanStep, PluginItem, PluginRow, Running, SkillRow, Team } from '../types'
@@ -65,6 +66,7 @@ const offAtom = atom({ plugin: 'live-inventory', key: 'off' } as const, false)
 const graphBoxAtom = atom({ plugin: 'live-inventory', key: 'graphBox' } as const, true)
 const graphHtmlAtom = atom({ plugin: 'live-inventory', key: 'graphHtml' } as const, false)
 const graphDirAtom = atom({ plugin: 'live-inventory', key: 'graphDir' } as const, '')
+const graphNoteAtom = atom({ plugin: 'live-inventory', key: 'graphNote' } as const, '')
 const NO_BUILD: GraphBuild = { kind: '', ran: false, ended: false, error: '', failed: '' }
 const buildAtom = atom({ plugin: 'live-inventory', key: 'graphRun' } as const, NO_BUILD)
 // Which of the two graphs already exist: a button whose graph is built is not shown.
@@ -693,6 +695,7 @@ async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
   // Kept with the conversation: a resume brings it back, and no other chat sees it.
   await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
   await update($, graphAtom, () => NO_GRAPH)
+  await update($, graphNoteAtom, () => '')
   await readGraphFile($)
   $.ui.invalidate('ui.render')
   const hiddenNote = (await read($, graphBoxAtom)) ? '' : ' The Graphify box is off: /graphify-box turns it on.'
@@ -701,20 +704,24 @@ async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
   return `This chat now shows the graph in ${dir}/graphify-out.${found}${hiddenNote}`
 }
 
-/** Opens the folder's graph.html in the system browser: the app's Browser pane gives a local file no web access, which graph.html needs. */
+/** Shows the folder's graph.html in a new tab of the app's side panel, never in a browser; the box says why when it cannot. */
 async function openGraphHtml($: EngineInterface) {
   try {
+    await update($, graphNoteAtom, () => '')
     const path = await graphHtmlPath($)
     if (!(await $.fs.exists(path))) {
       await update($, graphHtmlAtom, () => false)
       $.ui.toast('graphify-out/graph.html is no longer there.')
       return
     }
-    const done = await openWith($, path)
-    if (done.exitCode !== 0) $.ui.toast(`Could not open graph.html: ${done.stderr.trim() || `exit ${done.exitCode}`}`)
+    const page = await panelCopy($, path)
+    await openInSidePanel($, page).catch(err => {
+      throw new Error(`the side panel could not open it (${err instanceof Error ? err.message : err}). The page is ${page}`)
+    })
   } catch (err) {
     await logError($, 'open graph', err)
-    $.ui.toast('Could not open graph.html.')
+    const why = err instanceof Error ? err.message : String(err)
+    await update($, graphNoteAtom, () => `Open: ${why}`)
   }
 }
 
@@ -1453,6 +1460,7 @@ export const register: Register = on => {
     await keepOpen($)
     // A command queued before the chat was opened again is gone with it.
     if (e.source === 'startup' || e.source === 'resume' || e.source === 'clear') await update($, buildAtom, () => NO_BUILD)
+    await update($, graphNoteAtom, () => '')
     if (!switchTimer)
       switchTimer = $.clock.every(3000, () => {
         void readSwitch($)
@@ -2171,6 +2179,8 @@ export const register: Register = on => {
       )
       if (build.kind) graphBody.push(<Text key="creating" dimColor>{`Creating the ${build.kind} graph…`}</Text>)
       if (build.error) graphBody.push(<Text key="failed" color={CLAY}>{build.error}</Text>)
+      const note = await read($, graphNoteAtom)
+      if (note) graphBody.push(<Text key="open-note" color={CLAY}>{note}</Text>)
       // Taller and Shorter sit at the bottom right of the box, under everything else in it.
       if (Svg && graph.mtime && !graph.tooBig && graph.layout === LAYOUT)
         graphBody.push(

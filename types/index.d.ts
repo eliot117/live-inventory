@@ -147,6 +147,8 @@ declare module 'claude-code' {
       graphBox: boolean
       /** Whether the folder has a graphify-out/graph.html to open. */
       graphHtml: boolean
+      /** Why the last Open could not show graph.html in the side panel; '' when it did. */
+      graphNote: string
       /** The folder this chat chose with `/graphify-box path`; empty for the chat's own folder. */
       graphDir: string
       /** Pixels added to the graph's own height with Taller, or taken with Shorter. */

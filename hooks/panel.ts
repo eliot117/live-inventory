@@ -1,0 +1,115 @@
+import type { EngineInterface } from 'claude-code'
+import { claudeDirNow, isWin, mkdirs, ps } from './platform'
+
+// ---- graph.html in the app's side panel ----
+// The side panel gives a local file no web access, and graph.html loads its drawing library from
+// the web. So the panel is shown a copy, graph-panel.html, with those scripts and styles built in.
+// Each is fetched once, checked against the fingerprint graph.html gives, and kept.
+
+// The web tags sit in the page's head; only that much is read here.
+const HEAD_BYTES = 65536
+const WEB = /^(https?:)?\/\//i
+const SCRIPT = /<script\b[^>]*>\s*<\/script>/gi
+const LINK = /<link\b[^>]*>/gi
+// What may not be left in the head of the copy: a script or stylesheet from the web.
+const LEFT = [/<script\b[^>]*\ssrc\s*=\s*["']?\s*(https?:)?\/\//i, /@import\s+(url\()?\s*["']?\s*(https?:)?\/\//i]
+
+type Part = { start: number; end: number; url: string; integrity: string; style: boolean }
+
+const attr = (tag: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(tag)?.slice(1).find(v => v !== undefined) ?? ''
+const isSheet = (tag: string) => /\bstylesheet\b/i.test(attr(tag, 'rel')) && WEB.test(attr(tag, 'href'))
+
+/** The web scripts and styles a page's head loads, by their place in bytes. Throws for one it cannot build in. */
+export function webParts(head: string): Part[] {
+  const parts: Part[] = []
+  for (const [pattern, style] of [[SCRIPT, false], [LINK, true]] as const) {
+    for (const found of head.matchAll(pattern)) {
+      const tag = found[0]
+      const url = attr(tag, style ? 'href' : 'src')
+      if (style ? !isSheet(tag) : !WEB.test(url)) continue
+      parts.push({ start: found.index, end: found.index + tag.length, url: url.startsWith('//') ? `https:${url}` : url, integrity: attr(tag, 'integrity'), style })
+    }
+  }
+  parts.sort((a, b) => a.start - b.start)
+  let rest = ''
+  let at = 0
+  for (const part of parts) {
+    rest += head.slice(at, part.start)
+    at = part.end
+  }
+  rest += head.slice(at)
+  if (LEFT.some(pattern => pattern.test(rest)) || (rest.match(LINK) ?? []).some(isSheet)) throw new Error('it loads something from the web that cannot be built in')
+  return parts
+}
+
+/** Whether the text is what the page's integrity attribute says, as a browser would check it. */
+async function isAsPromised(text: string, integrity: string): Promise<boolean> {
+  const wanted = integrity.split(/\s+/).flatMap(token => {
+    const found = /^sha(256|384|512)-([A-Za-z0-9+/=]+)/.exec(token)
+    return found ? [{ algorithm: `SHA-${found[1]}`, hash: found[2]! }] : []
+  })
+  if (!wanted.length) return true
+  const bytes = new TextEncoder().encode(text)
+  for (const { algorithm, hash } of wanted) {
+    const digest = new Uint8Array(await crypto.subtle.digest(algorithm, bytes))
+    if (btoa(String.fromCharCode(...digest)) === hash) return true
+  }
+  return false
+}
+
+/** The file holding the ready-to-insert element for one web script or style, fetched on first use. */
+async function kept($: EngineInterface, part: Part): Promise<string> {
+  const id = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${part.url} ${part.integrity}`)))
+  const dir = `${await claudeDirNow($)}/live-inventory/web`
+  const path = `${dir}/${[...id.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('')}.html`
+  if (await $.fs.exists(path)) return path
+  const host = part.url.split('/')[2]
+  const got = await $.http.fetch(part.url, { timeoutMs: 30_000 }).catch(err => {
+    throw new Error(`could not reach ${host}, needed once for the graph's drawing library (${err instanceof Error ? err.message : err})`)
+  })
+  if (!got.ok) throw new Error(`${host} answered ${got.status} for the graph's drawing library`)
+  if (!(await isAsPromised(got.text, part.integrity))) throw new Error(`what ${host} sent does not match the fingerprint in graph.html`)
+  const element = part.style ? 'style' : 'script'
+  // Its own closing tag inside the text must not end the element early.
+  const safe = got.text.replace(new RegExp(`</(?=${element})`, 'gi'), '<\\/')
+  await mkdirs($, dir)
+  // Written aside and moved into place, so a half-written file is never used.
+  await $.fs.write(`${path}.part`, `<${element}>\n${safe}\n</${element}>`)
+  await $.fs.rename(`${path}.part`, path)
+  return path
+}
+
+// The system joins the files: a large graph.html is past what the mod may write in one go.
+const JOIN_PS = `$src=[IO.File]::ReadAllBytes($env:MODS_SRC); $tmp=$env:MODS_OUT+'.part'; $out=[IO.File]::Create($tmp); $at=0
+try { foreach ($line in ($env:MODS_PARTS -split [char]10)) { $s,$e,$f = $line -split [char]9; $out.Write($src,$at,[int]$s-$at); $b=[IO.File]::ReadAllBytes($f); $out.Write($b,0,$b.Length); $at=[int]$e }
+$out.Write($src,$at,$src.Length-$at) } finally { $out.Close() }
+Move-Item -LiteralPath $tmp -Destination $env:MODS_OUT -Force`
+const JOIN_SH = `printf '%s\\n' "$MODS_PARTS" | { at=0; while IFS="$(printf '\\t')" read -r s e f; do tail -c +$((at+1)) "$MODS_SRC" | head -c $((s-at)); cat "$f" || exit 1; at=$e; done; tail -c +$((at+1)) "$MODS_SRC"; } > "$MODS_OUT.part" && mv -f "$MODS_OUT.part" "$MODS_OUT"`
+
+/** The page to show for this graph.html: the file itself when it needs nothing from the web, else a fresh graph-panel.html beside it. */
+export async function panelCopy($: EngineInterface, html: string): Promise<string> {
+  const { base64 } = await $.fs.read(html, { as: 'bytes', length: HEAD_BYTES })
+  // One character for each byte, so a match's place is its place in the file.
+  let head = atob(base64)
+  const end = head.search(/<\/head>/i)
+  if (end >= 0) head = head.slice(0, end)
+  const parts = webParts(head)
+  if (!parts.length) return html
+  const lines: string[] = []
+  for (const part of parts) lines.push(`${part.start}\t${part.end}\t${await kept($, part)}`)
+  const out = html.replace(/[^/\\]*$/, 'graph-panel.html')
+  const env = { MODS_SRC: html, MODS_OUT: out, MODS_PARTS: lines.join('\n') }
+  const done = (await isWin($)) ? await ps($, JOIN_PS, env, { timeoutMs: 30_000 }) : await $.process.run(['sh', '-c', JOIN_SH], { env, timeoutMs: 30_000 })
+  if (done.exitCode !== 0) throw new Error(`could not write graph-panel.html (${done.stderr.trim().slice(0, 200) || `exit ${done.exitCode}`})`)
+  return out
+}
+
+/** Opens a local page in a new tab of the app's side panel. Throws when the panel cannot; nothing else opens it. */
+export async function openInSidePanel($: EngineInterface, path: string): Promise<void> {
+  const url = `file:///${encodeURI(path.replace(/\\/g, '/').replace(/^\//, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')}`
+  const ran = await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url })
+  if (ran.deny !== undefined) throw new Error(ran.deny)
+  if (ran.isError) throw new Error('the side panel refused the page')
+  // The tab is open; bringing the panel forward is a nicety.
+  await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' }).catch(() => undefined)
+}

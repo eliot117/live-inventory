@@ -5,6 +5,7 @@ type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
 import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset, LAP_MS } from './art'
 import { LAYOUT, graphHeight, graphSvg, readGraph } from './graph'
+import { webParts } from './panel'
 const MEMORY = [
   { path: '/Users/test/vault/CLAUDE.md', type: 'Project', tokens: 500 },
   { path: '/Users/test/dev/browser-harness/SKILL.md', type: 'User', tokens: 300 },
@@ -48,7 +49,17 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
     }) as never,
   )
   on('fs.exists', async ($, e) => ({ value: disk((e as { path: string }).path) in files }) as never)
-  on('fs.read', async ($, e) => ({ value: files[disk((e as { path: string }).path)] ?? '' }) as never)
+  on('fs.read', async ($, e) => {
+    const { path, as } = e as { path: string; as?: string }
+    const text = files[disk(path)] ?? ''
+    return { value: as === 'bytes' ? { base64: btoa(String.fromCharCode(...new TextEncoder().encode(text))) } : text } as never
+  })
+  on('fs.rename', async ($, e) => {
+    const { from, to } = e as { from: string; to: string }
+    files[disk(to)] = files[disk(from)]!
+    delete files[disk(from)]
+    return { value: undefined } as never
+  })
   on('fs.write', async ($, e) => {
     const { path, text } = e as { path: string; text: string }
     files[disk(path)] = text
@@ -57,10 +68,24 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
   on('process.run', async ($, e) => {
     const argv = [...(e as { argv: readonly string[] }).argv]
     runs.push(argv)
+    const run = e as { env?: Record<string, string>; init?: { env?: Record<string, string> } }
+    const env = run.init?.env ?? run.env
     // Windows passes the file to open in the environment.
-    const opening = (e as { env?: Record<string, string> }).env?.MODS_PATH
+    const opening = env?.MODS_PATH
     if (opening) runs.push(['MODS_PATH', opening])
     if (argv[0] === 'rm') delete files[disk(argv[2]!)]
+    // What the system's file joiner does for graph-panel.html: it puts each kept block in a tag's place, by bytes.
+    if (env?.MODS_PARTS) {
+      const src = new TextEncoder().encode(files[disk(env.MODS_SRC!)]!)
+      let out = ''
+      let at = 0
+      for (const line of env.MODS_PARTS.split('\n')) {
+        const [start, end, file] = line.split('\t')
+        out += new TextDecoder().decode(src.slice(at, Number(start))) + files[disk(file!)]!
+        at = Number(end)
+      }
+      files[disk(env.MODS_OUT!)] = out + new TextDecoder().decode(src.slice(at))
+    }
     return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
   })
   on('ui.invalidate', async () => ({ value: undefined }) as never)
@@ -252,21 +277,73 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ key: 'hide' }), 'no Hide button').toBeUndefined()
   })
 
-  test(`Open shows graph.html in the system browser, which has web access (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const files: Record<string, string> = { '/Users/test/vault/graphify-out/graph.html': '<html></html>' }
+  // graph.html as graphify writes it, with a name outside ASCII before the tag: places are counted in bytes.
+  const DRAWING = 'var vis={}; var end="</script>"'
+  const graphPage = async (answer: string) => {
+    const hash = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-384', new TextEncoder().encode(DRAWING)))))
+    const html = `<html><head><title>graphify - é/graph.html</title>\n<script src="https://unpkg.com/vis.min.js"\n  integrity="sha384-${hash}"\n  crossorigin="anonymous"></script>\n<style>body{}</style></head><body>données</body></html>`
+    return { html, answer }
+  }
+  // The fake disk, web and file joiner for Open.
+  const openSetup = (on: any, page: { html: string; answer: string }, panel: () => unknown) => {
+    const files: Record<string, string> = { '/Users/test/vault/graphify-out/graph.html': page.html }
     const runs: string[][] = []
-    const calls: string[] = []
+    const seen = { fetched: [] as string[], tabs: [] as string[], files, runs }
     const clock = setup(on, files, [], runs, undefined, undefined, undefined, e => {
-      calls.push((e as { tool: string }).tool)
-      return undefined
+      const call = e as { tool: string; url?: string }
+      if (call.tool !== 'mcp__Claude_Browser__preview_start') return undefined
+      seen.tabs.push(String(call.url))
+      return panel()
     })
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    on('http.fetch', async (_$: unknown, e: unknown) => {
+      seen.fetched.push((e as { url: string }).url)
+      return { value: { status: 200, ok: true, headers: {}, text: page.answer } }
+    })
+    return { ...seen, clock }
+  }
+  const toBrowser = (runs: string[][]) => runs.some(r => r[0] === 'MODS_PATH' || r[0] === 'open' || r.join(' ').includes('xdg-open'))
+  const openPane = async (engine: any, clock: { settle: () => Promise<void> }) => {
+    await engine.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    return engine.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+  }
+
+  test(`Open puts a copy that needs no web in a new side panel tab (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const page = await graphPage(DRAWING)
+    const seen = openSetup(on, page, () => ({ result: 'ok' }))
+    const ui = await openPane($, seen.clock)
     expect(await ui.find({ key: 'graph-hide' }), 'Open replaces Hide').toBeUndefined()
     await ui.press({ key: 'graph-open' })
-    expect(runs.flat().some(a => /graphify-out[\\/]graph\.html$/.test(a)), 'handed to the system').toBe(true)
-    expect(calls, 'no pane tab').not.toContain('mcp__Claude_Browser__preview_start')
+    expect(seen.tabs, 'a tab of the side panel').toEqual(['file:///Users/test/vault/graphify-out/graph-panel.html'])
+    const copy = seen.files['/Users/test/vault/graphify-out/graph-panel.html']!
+    expect(copy, 'no web address for scripts or styles').not.toMatch(/(<script\b[^>]*\ssrc|<link\b[^>]*\shref)\s*=\s*["']?(https?:)?\/\/|@import\s+(url\()?["']?(https?:)?\/\//i)
+    expect(copy, 'the library is inside, its closing tag made safe').toContain('<script>\nvar vis={}; var end="<\\/script>"\n</script>\n<style>')
+    expect(copy, 'the rest is as it was').toContain('é/graph.html</title>')
+    expect(copy, 'the rest is as it was').toContain('<body>données</body>')
+    expect(seen.files['/Users/test/vault/graphify-out/graph.html'], 'the original is untouched').toBe(page.html)
+    await ui.press({ key: 'graph-open' })
+    expect(seen.tabs.length, 'opens again').toBe(2)
+    expect(seen.fetched, 'fetched once').toEqual(['https://unpkg.com/vis.min.js'])
+    expect(toBrowser(seen.runs), 'never the browser').toBe(false)
+    expect(await ui.find({ key: 'open-note' }), 'no message').toBeUndefined()
+  })
+
+  test(`Open says so in the box when the side panel cannot show it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const seen = openSetup(on, await graphPage(DRAWING), () => ({ deny: 'no side panel here' }))
+    const ui = await openPane($, seen.clock)
+    await ui.press({ key: 'graph-open' })
+    expect(await ui.find({ text: /Open: the side panel could not open it \(no side panel here\)\. The page is .*graph-panel\.html/ }), 'message').toBeDefined()
+    expect(toBrowser(seen.runs), 'never the browser').toBe(false)
+  })
+
+  test(`Open refuses a library that does not match the page's fingerprint (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const seen = openSetup(on, await graphPage('something else'), () => ({ result: 'ok' }))
+    const ui = await openPane($, seen.clock)
+    await ui.press({ key: 'graph-open' })
+    expect(await ui.find({ text: /Open: what unpkg\.com sent does not match the fingerprint/ }), 'message').toBeDefined()
+    expect(seen.tabs, 'nothing opened').toEqual([])
+    expect(seen.files['/Users/test/vault/graphify-out/graph-panel.html'], 'nothing written').toBeUndefined()
+    expect(toBrowser(seen.runs), 'never the browser').toBe(false)
   })
 
   test(`a graph too big for one picture still draws, and the box names it (${surface})`, { timeoutMs: 60000 }, async ($, on) => {
@@ -490,7 +567,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     expect(await ui.find({ text: /Graph from/ }), 'no source line in the box').toBeUndefined()
     await ui.press({ key: 'graph-open' })
-    expect(runs.flat().some(a => /graph-a[\\/]graphify-out[\\/]graph\.html$/.test(a)), 'opens that graph').toBe(true)
+    expect(shown.filter(Boolean), 'opens that graph, as it needs nothing from the web').toEqual(['file:///Users/test/vault/graph-a/graphify-out/graph.html'])
     expect(files[SW], 'nothing shared with other chats').toBeUndefined()
 
     expect(await box('path session'), 'shortcut').toMatch(/vault\/graphify-session\/graphify-out/)
@@ -1492,5 +1569,16 @@ test("the chat's own record is found after it moved to another folder", { timeou
     '~/.claude/projects/other/sid.jsonl': `${two}\n${cameFrom('sid', 'parent')}`,
   })
   expect(await ui.find({ text: /Session graph \(shared\): \/Users\/other\/fam/ })).toBeDefined()
+})
+
+test('every web script and stylesheet in a head is found, and anything else from the web is refused', () => {
+  const head = `<link rel="preconnect" href="https://fonts.example"><link href='//fonts.example/a.css' rel='stylesheet'><link rel="stylesheet" href="local.css"><script>var a</script><script src=" local.js"></script><script src="http://cdn.example/x.js"></script>`
+  expect(webParts(head).map(p => [p.url, p.style])).toEqual([
+    ['https://fonts.example/a.css', true],
+    ['http://cdn.example/x.js', false],
+  ])
+  expect(webParts('<style>body{}</style>'), 'nothing to build in').toEqual([])
+  expect(() => webParts('<style>@import url("https://fonts.example/b.css");</style>')).toThrow(/cannot be built in/)
+  expect(() => webParts('<script src=https://cdn.example/x.js></script>'), 'an address with no quotes').toThrow(/cannot be built in/)
 })
 
