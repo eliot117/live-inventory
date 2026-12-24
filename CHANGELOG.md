@@ -2,6 +2,13 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.26.2] - 2026-12-24
+### Added
+- The Graphify box says which graph it shows, or where it looked and found none.
+
+### Fixed
+- A graph big enough to fill the picture no longer leaves the whole pane empty: the drawing keeps room for the moving lights, and a graph whose links alone overflow draws fewer of them.
+
 ## [0.26.1] - 2026-12-24
 ### Changed
 - **Open** on the Graphify box shows `graph.html` in a tab of the app's Browser pane when the graph is in the chat's own folder. Elsewhere, and in a terminal, it opens in your browser as before.

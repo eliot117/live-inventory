@@ -501,6 +501,21 @@ async function graphOut($: EngineInterface): Promise<string> {
   const session = `${cwd}/graphify-session/graphify-out`
   return (await $.fs.exists(`${session}/graph.json`)) ? session : own
 }
+/** One line for the Graphify box: which graph this chat looks for, and whether it is there. */
+async function graphSource($: EngineInterface, found: boolean): Promise<string> {
+  const chosen = await read($, graphDirAtom)
+  const cwd = slashes(await $.session.cwd()).replace(/\/$/, '')
+  const short = (path: string) => (path.startsWith(`${cwd}/`) || path === cwd ? `${cwd.split('/').pop()}${path.slice(cwd.length)}` : path)
+  const out = await graphOut($)
+  if (!found) {
+    const also = chosen ? '' : ` or ${short(`${cwd}/graphify-session/graphify-out/graph.json`)}`
+    return `Looked for ${short(`${out}/graph.json`)}${also}: not found.`
+  }
+  const session = `${cwd}/graphify-session/graphify-out`
+  const kind = chosen ? 'Chosen graph' : out === session ? 'Session graph' : 'Folder graph'
+  const other = !chosen && out !== session && (await $.fs.exists(`${session}/graph.json`)) ? ' · /graphify-box path session shows the session graph' : ''
+  return `${kind}: ${short(out)}${other}`
+}
 const graphHtmlPath = async ($: EngineInterface) => `${await graphOut($)}/graph.html`
 
 /** A typed folder as a full path. Takes quotes, `~`, a path from the chat's folder, or the graphify-out itself. */
@@ -1796,6 +1811,7 @@ export const register: Register = on => {
       const graphTall = graphHeight(graph.top.length, await read($, graphTallAtom))
       const showGraph = await read($, graphBoxAtom)
       const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
+      const sourceLine = await graphSource($, graph.mtime > 0)
       const graphBody = [
         graph.tooBig ? (
           empty('big', 'The graph for this folder is too large to draw here (over 24 MB).')
@@ -1817,6 +1833,7 @@ export const register: Register = on => {
         ) : (
           empty('nog', graphDir ? `No graph in ${graphDir}/graphify-out yet.` : 'No graph for this folder yet. Run /graphify . to build one.')
         ),
+        <Text key="source" dimColor>{sourceLine}</Text>,
         asked ? <Text key="asked" dimColor>{`Graphify asked ${plural(asked, 'time')} in this chat`}</Text> : null,
       ]
 

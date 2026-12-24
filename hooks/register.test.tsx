@@ -272,6 +272,23 @@ for (const surface of ['desktop', 'terminal'] as const) {
     })
   }
 
+  test(`a graph too big for one picture still draws, and the box names it (${surface})`, { timeoutMs: 60000 }, async ($, on) => {
+    const nodes = Array.from({ length: 900 }, (_, i) => ({ id: `n${i}`, label: `a fairly long node name number ${i}`, community: i % 9 }))
+    const links = Array.from({ length: 1800 }, (_, i) => ({ source: `n${i % 900}`, target: `n${(i * 7 + (i % 9) + 1) % 900}` }))
+    const big = JSON.stringify({ nodes, links })
+    const view = readGraph(big, 1)!
+    for (const width of [300, 420, 840]) {
+      expect(phased(graphSvg(view, width, graphHeight(view.top.length)), 1234567).length, `as sent, ${width} wide`).toBeLessThanOrEqual(131072)
+    }
+    const clock = setup(on, { '/Users/test/vault/graphify-out/graph.json': big }, [], [])
+    on('fs.stat', async () => ({ value: { size: big.length, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    expect(await ui.find({ text: /could not draw/ }), 'no error').toBeUndefined()
+    expect(await ui.find({ text: /Folder graph: vault\/graphify-out/ }), 'names the graph').toBeDefined()
+  })
+
   test(`a graph an earlier version kept in the chat does not break the pane (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     // 0.11 stored nodes with no community or place, and no shape tag.
     const old = { nodes: 2, links: 1, mtime: 5, edges: [[0, 1]], top: [{ label: 'a', group: 0, degree: 1 }, { label: 'b', group: 0, degree: 1 }] }
@@ -291,6 +308,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     expect(await ui.find({ key: 'graph-open' }), 'no file').toBeUndefined()
     expect(await ui.find({ text: /No graph for this folder yet/ }), 'the box still draws').toBeDefined()
+    expect(await ui.find({ text: /Looked for vault\/graphify-out\/graph\.json/ }), 'says where it looked').toBeDefined()
     await $.command.run({ command: 'graphify-box', args: '' } as never)
     files['/Users/test/vault/graphify-out/graph.html'] = '<html></html>'
     await clock.settle()

@@ -1,6 +1,6 @@
 // The Graphify box: the folder's own knowledge graph (graphify-out/graph.json), drawn small. No engine calls.
 import type { GraphView } from '../types'
-import { esc } from './art'
+import { esc, phased } from './art'
 
 export const NO_GRAPH: GraphView = { nodes: 0, links: 0, top: [], edges: [], mtime: 0 }
 /** A bigger graph file is not drawn. Above 4 MB it is read in pieces, the engine's limit for one read. */
@@ -16,7 +16,8 @@ const DRAW_IN = 0.86
 // The most the drawing is opened out to use the box.
 const FILL = 1.4
 const MOST_LINKS = 12000
-const SVG_MOST = 131072
+/** The most characters one Svg takes. One over, and the app refuses the whole pane. */
+export const SVG_MOST = 131072
 /** How tight each cluster is drawn about its middle: the room this frees is where the titles go. */
 const GATHER = 0.84
 /** Raise when the drawing changes, so a picture kept from an older version is worked out again. */
@@ -528,7 +529,16 @@ function clearOnly(view: GraphView, spots: Spot[], titles: Title[]): Title[] {
 export function graphSvg(view: GraphView, width: number, height = graphHeight(view.top.length)): string {
   // The pane is drawn often and the graph seldom changes, so the last drawing is kept.
   const key = JSON.stringify([width, height, view])
-  if (last?.key !== key) last = { key, svg: drawGraph(view, width, height) }
+  if (last?.key !== key) {
+    let edges = view.edges
+    let svg = drawGraph(view, width, height)
+    // Dots and links alone can be more than one picture holds: then a quarter of the links go, until it fits.
+    while (phased(svg, 0).length > SVG_MOST && edges.length) {
+      edges = edges.filter((_, i) => i % 4 !== 3)
+      svg = drawGraph({ ...view, edges }, width, height)
+    }
+    last = { key, svg }
+  }
   return last.svg
 }
 
@@ -667,6 +677,8 @@ function drawGraph(view: GraphView, width: number, height: number): string {
   // A large graph has too many nodes to name each: pointing at any dot still shows its community's name.
   const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text,.t{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}.t{font:700 13.5px -apple-system,Segoe UI,Arial,sans-serif;text-anchor:middle;stroke:#1f1e1d;stroke-width:3px;paint-order:stroke}</style>'
   const body = `${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}`
+  // The pane stamps each moving light with the time it has reached: that room is kept free.
+  const room = SVG_MOST - (phased(body, 0).length - body.length)
   let rules = ''
   let titled = ''
   if (n > 300)
@@ -678,7 +690,7 @@ function drawGraph(view: GraphView, width: number, height: number): string {
       const rule = `svg:has(.c${k}:hover) .t${k}{opacity:1}`
       const text = `<text class="t t${k}" x="${Math.round(Number(held(x, said, 3.5)))}" y="${Math.round(Math.max(11, y - 6))}" fill="${color(g.group)}">${esc(said)}</text>`
       // Room is left for the <style> around the rules and for the tags that open and close the picture.
-      if (style.length + body.length + rules.length + titled.length + rule.length + text.length + 200 > SVG_MOST) break
+      if (style.length + body.length + rules.length + titled.length + rule.length + text.length + 200 > room) break
       rules += rule
       titled += text
     }
@@ -695,7 +707,7 @@ function drawGraph(view: GraphView, width: number, height: number): string {
     const one =
       `<g class="n"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(6, p.r + 2).toFixed(1)}" fill="transparent" stroke="${color(o.group)}"/>` +
       `<text y="${y.toFixed(1)}" ${shown} fill="#ffffff"><tspan x="${held(p.x, said)}">${esc(said)}</tspan><tspan x="${held(p.x, o.community, 3.5)}" dy="16" font-size="13.5" font-weight="700" fill="${color(o.group)}">${esc(o.community)}</tspan></text></g>`
-    if (open.length + hovers.length + one.length + titled.length + 6 > SVG_MOST) break
+    if (open.length + hovers.length + one.length + titled.length + 6 > room) break
     hovers += one
   }
   return `${open}${hovers}${titled}</svg>`
