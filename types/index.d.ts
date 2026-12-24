@@ -142,7 +142,7 @@ declare module 'claude-code' {
       /** The graph being built by a button, or what stopped the last one. */
       graphRun: GraphBuild
       /** Which of the two buttons' graphs exist. */
-      graphBuilt: { folder: boolean; session: boolean }
+      graphBuilt: { folder: boolean; session: boolean; absent?: boolean }
       /** Whether the Graphify box shows; /graphify-box turns it off and on. */
       graphBox: boolean
       /** Whether the folder has a graphify-out/graph.html to open. */
@@ -164,17 +164,14 @@ declare module 'claude-code' {
 /** Which button built, or is building, a graph. */
 export type BuildKind = 'folder' | 'session'
 
-/** One build: `kind` is empty when none runs, `ran` once its command's prompt went in, `ended` once that turn did. */
+/** One build: `kind` is empty when none runs, `status` once the hooks script said which file to follow. */
 export type GraphBuild = {
   kind: BuildKind | ''
-  ran: boolean
-  ended: boolean
+  status: string
+  folder: string
+  startedAt: number
   error: string
   failed: BuildKind | ''
-  /** The command came back; with `ran` still false, its prompt was never submitted. */
-  resolved?: boolean
-  /** Timer looks in a row that found the chat idle and no graph. */
-  idle?: number
 }
 
 /** Hook firings by event, and how far into the transcript they are read. */

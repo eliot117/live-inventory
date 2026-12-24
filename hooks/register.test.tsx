@@ -25,6 +25,9 @@ const disk = (path: string) => {
 /** Mocks every $ call the mod makes. `files` is the fake disk. */
 type Cmd = { name: string; description: string; source: string; plugin?: string }
 
+// What the hooks' request script answers in this test, given its arguments.
+let answerRequest: (argv: string[]) => object = () => ({ ok: false, error: 'no request expected' })
+
 function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][], commands: Cmd[] = [], gate?: Promise<void>, history: unknown[] = [], onTool?: (e: unknown) => unknown, said: string[] = []) {
   on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
   on('command.register', async () => ({ value: undefined }) as never)
@@ -48,7 +51,11 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
       },
     }) as never,
   )
-  on('fs.exists', async ($, e) => ({ value: disk((e as { path: string }).path) in files }) as never)
+  // The hooks' request script is installed unless a test says otherwise: the build buttons need it.
+  on('fs.exists', async ($, e) => {
+    const path = disk((e as { path: string }).path)
+    return { value: path.endsWith('graphify-request.py') ? !files.noRequestScript : path in files } as never
+  })
   on('fs.read', async ($, e) => {
     const { path, as } = e as { path: string; as?: string }
     const text = files[disk(path)] ?? ''
@@ -68,6 +75,7 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
   on('process.run', async ($, e) => {
     const argv = [...(e as { argv: readonly string[] }).argv]
     runs.push(argv)
+    if (argv.some(a => a.endsWith('graphify-request.py'))) return { value: { exitCode: 0, stdout: `${JSON.stringify(answerRequest(argv))}\n`, stderr: '' } } as never
     const run = e as { env?: Record<string, string>; init?: { env?: Record<string, string> } }
     const env = run.init?.env ?? run.env
     // Windows passes the file to open in the environment.
@@ -366,89 +374,66 @@ for (const surface of ['desktop', 'terminal'] as const) {
   const tiny = JSON.stringify({ nodes: [{ id: 'a', label: 'a' }, { id: 'b', label: 'b' }], links: [{ source: 'a', target: 'b' }] })
   const turnEnd = { turnId: 't1', answer: '', reason: 'answer', durationMs: 1, steps: 1 } as never
 
+  const statusFile = (state: string, updatedAt: number, error = '') => JSON.stringify({ v: 1, state, updatedAt, error })
+
   for (const kind of ['folder', 'session'] as const) {
-    test(`the ${kind} button runs /graphify ${kind}, reads creating, then hides (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    test(`the ${kind} button asks the hooks for that graph, reads creating, then shows it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
       const files: Record<string, string> = {}
-      const sent: string[] = []
-      on('command.run', { command: 'graphify' }, async (_$, e) => (sent.push(`/${e.command} ${e.args}`), {}) as never)
+      const runs: string[][] = []
+      const folder = `/Users/test/vault${kind === 'session' ? '/graphify-session' : ''}`
+      on('command.run', { command: 'graphify' }, async () => {
+        throw new Error('nothing may be sent to the chat')
+      })
       on('turn.complete', async () => ({ text: '' }) as never)
-      on('prompt.submit', async (_$, e) => ({ text: (e as { text: string }).text }) as never)
-      on('agent.list', async () => ({ value: [] }) as never)
-      const clock = setup(on, files, [], [])
+      answerRequest = () => ({ ok: true, state: 'running', status: '/state/s.json', folder })
+      const clock = setup(on, files, [], runs)
       on('fs.stat', async () => ({ value: { size: tiny.length, mtimeMs: 9, kind: 'file', isLink: false } }) as never)
+      files['/state/s.json'] = statusFile('running', Number.MAX_SAFE_INTEGER)
       await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
       await clock.settle()
       const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
-      expect(await ui.find({ key: 'graph-folder' }), 'folder button').toBeDefined()
-      expect(await ui.find({ key: 'graph-session' }), 'session button').toBeDefined()
-      expect(await ui.find({ key: 'graph-hide' }), 'Hide stays beside them').toBeDefined()
-
       await ui.press({ key: `graph-${kind}` })
       await clock.settle()
       await ui.press({ key: `graph-${kind}` })
       await clock.settle()
-      expect(sent, 'one command, however often pressed').toEqual([`/graphify ${kind}`])
+      const calls = runs.filter(argv => argv.includes('--kind'))
+      expect(calls.length, 'one request, however often pressed').toBe(1)
+      expect(calls[0]!.slice(-6), 'kind, chat and folder').toEqual(['--kind', kind, '--sid', 'sid', '--cwd', '/Users/test/vault'])
       expect(await ui.find({ type: 'Text', text: /^ {2}creating {2}$/ }), 'reads creating').toBeDefined()
 
-      files[`/Users/test/vault${kind === 'session' ? '/graphify-session' : ''}/graphify-out/graph.json`] = tiny
-      await $.turn.complete(turnEnd)
+      files[`${folder}/graphify-out/graph.json`] = tiny
+      files['/state/s.json'] = statusFile('done', 0)
+      await clock.advance(3000)
       await clock.settle()
       expect(await ui.find({ type: 'Text', text: /^ {2}creating {2}$/ }), 'done').toBeUndefined()
       expect(await ui.find({ key: `graph-${kind}` }), 'its button is gone').toBeUndefined()
-      expect(await ui.find({ key: `graph-${kind === 'folder' ? 'session' : 'folder'}` }), 'the other goes too: a graph is showing').toBeUndefined()
-      expect(await ui.find({ text: /ended without a graph/ }), 'no error').toBeUndefined()
-      if (kind === 'folder') expect(await ui.find({ text: /Folder graph/ }), 'shows the new graph').toBeDefined()
-      else expect(await ui.find({ text: /Chosen graph/ }), 'no chosen-graph line').toBeUndefined()
     })
   }
 
-  test(`a build that leaves no graph says so once its turn and agents ended (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    let running = true
+  test(`a refused, failed or dead build says why and offers the button again (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
-    on('command.run', { command: 'graphify' }, async () => ({}) as never)
-    on('turn.complete', async () => ({ text: '' }) as never)
-    on('prompt.submit', async (_$, e) => ({ text: (e as { text: string }).text }) as never)
-    on('agent.list', async () => ({ value: running ? [{ id: 'b1', description: 'part', type: 'general-purpose', status: 'running' }] : [] }) as never)
+    let answer: object = { ok: false, error: 'The graphify Python package is not installed.' }
+    answerRequest = () => answer
     const clock = setup(on, files, [], [])
-    on('fs.stat', async () => ({ value: { size: tiny.length, mtimeMs: 9, kind: 'file', isLink: false } }) as never)
-    const submit = (args: string) => $.prompt.submit({ text: `/graphify ${args}`, command: { name: 'graphify', args } } as never)
-    const creating = { type: 'Text', text: /^ {2}creating {2}$/ } as const
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     await clock.settle()
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
-    await ui.press({ key: 'graph-folder' })
-    await clock.settle()
-    running = false
-    await $.turn.complete(turnEnd)
-    await clock.settle()
-    expect(await ui.find(creating), 'a turn that was already running is not the build').toBeDefined()
-
-    running = true
-    await submit('folder')
-    await $.turn.complete(turnEnd)
-    await clock.settle()
-    expect(await ui.find(creating), 'agents still run').toBeDefined()
-    running = false
-    await clock.advance(3000)
-    await clock.settle()
-    expect(await ui.find(creating), 'one quiet look is not enough').toBeDefined()
-    await clock.advance(3000)
-    await clock.settle()
-    expect(await ui.find({ text: /\/graphify folder has made no graph yet/ }), 'the timer ends it').toBeDefined()
-
-    files['/Users/test/vault/graphify-out/graph.json'] = tiny
-    await clock.advance(3000)
-    await clock.settle()
-    expect(await ui.find({ text: /made no graph/ }), 'a graph made after all takes the message away').toBeUndefined()
-
-    delete files['/Users/test/vault/graphify-out/graph.json']
-    await clock.advance(3000)
-    await clock.settle()
-    await ui.press({ key: 'graph-session' })
-    await clock.settle()
-    await $.session.start({ source: 'resume', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    await clock.settle()
-    expect(await ui.find(creating), 'a resume drops it').toBeUndefined()
+    const press = async () => {
+      await ui.press({ key: 'graph-folder' })
+      await clock.settle()
+      await clock.advance(3000)
+      await clock.settle()
+    }
+    await press()
+    expect(await ui.find({ text: /package is not installed/ }), 'refused').toBeDefined()
+    answer = { ok: true, status: '/state/s.json', folder: '/Users/test/vault' }
+    files['/state/s.json'] = statusFile('failed', 0, 'The build ran out of time.')
+    await press()
+    expect(await ui.find({ text: /ran out of time/ }), 'failed').toBeDefined()
+    files['/state/s.json'] = statusFile('running', -1_000_000)
+    await press()
+    expect(await ui.find({ text: /stopped unexpectedly/ }), 'dead').toBeDefined()
+    expect(await ui.find({ key: 'graph-folder' }), 'offered again').toBeDefined()
   })
 
   const LIST = '~/.claude/graphify-sessions.json'
@@ -1400,84 +1385,44 @@ async function start($: Dollar, on: On, files: Record<string, string>, size?: nu
   return { ui, clock, said, tick, box }
 }
 
-/** The hooks a build button goes through, with the agents the chat has. */
-function buildHooks(on: On, agents: () => Array<Record<string, string>>) {
-  on('command.run', { command: 'graphify' }, async () => ({}) as never)
-  on('turn.complete', async () => ({ text: '' }) as never)
-  on('prompt.submit', async (_$, e) => ({ text: (e as { text: string }).text }) as never)
-  on('agent.list', async () => ({ value: agents() }) as never)
+/** The hooks script, stood in for: every press is answered with STATUS, which the test writes. */
+const STATUS = '/state/s.json'
+function buildHooks(files: Record<string, string>, state = 'running', error = '') {
+  files[STATUS] = JSON.stringify({ v: 1, state, error, updatedAt: Number.MAX_SAFE_INTEGER })
+  answerRequest = () => ({ ok: true, status: STATUS, folder: VAULT })
 }
-const asked = ($: Dollar) => $.prompt.submit({ text: '/graphify folder', command: { name: 'graphify', args: 'folder' } } as never)
+const ends = (files: Record<string, string>, state: string, error = '') => (files[STATUS] = JSON.stringify({ v: 1, state, error, updatedAt: 0 }))
 
-test('a build command that comes back with no prompt ends the build', { timeoutMs: 30000 }, async ($, on) => {
-  buildHooks(on, () => [])
-  const { ui, clock, tick } = await start($, on, {})
-  await ui.press({ key: 'graph-folder' })
-  await clock.settle()
-  await tick()
-  expect(await ui.find(CREATING), 'one quiet look is not enough').toBeDefined()
-  await tick()
-  expect(await ui.find({ text: /\/graphify folder did not start/ })).toBeDefined()
-  expect(await ui.find({ key: 'graph-folder' }), 'the button is back').toBeDefined()
-})
-
-test('a dropped build prompt ends the build and says why', { timeoutMs: 30000 }, async ($, on) => {
-  on('command.run', { command: 'graphify' }, async () => ({}) as never)
-  on('prompt.submit', async () => ({ drop: 'blocked by a hook' }) as never)
-  on('agent.list', async () => ({ value: [] }) as never)
-  const { ui, clock } = await start($, on, {})
-  await ui.press({ key: 'graph-folder' })
-  await clock.settle()
-  await asked($)
-  await clock.settle()
-  expect(await ui.find({ text: /did not start: blocked by a hook/ })).toBeDefined()
-  expect(await ui.find(CREATING)).toBeUndefined()
+test('without the hooks script the box offers no build buttons', { timeoutMs: 30000 }, async ($, on) => {
+  const { ui } = await start($, on, { noRequestScript: '1' })
+  expect(await ui.find({ key: 'graph-folder' })).toBeUndefined()
+  expect(await ui.find({ key: 'graph-session' })).toBeUndefined()
 })
 
 test('a failed build keeps its button while another graph shows', { timeoutMs: 30000 }, async ($, on) => {
-  buildHooks(on, () => [])
-  const { ui, clock, tick, box } = await start($, on, { [`${VAULT}/graph-a/graphify-out/graph.json`]: graphOf(2) })
+  const files: Record<string, string> = { [`${VAULT}/graph-a/graphify-out/graph.json`]: graphOf(2) }
+  buildHooks(files)
+  const { ui, clock, tick, box } = await start($, on, files)
   await ui.press({ key: 'graph-folder' })
   await clock.settle()
   await box('path graph-a')
+  ends(files, 'failed', 'The build ran out of time.')
   await tick(2)
-  expect(await ui.find({ text: /\/graphify folder did not start/ }), 'says why').toBeDefined()
+  expect(await ui.find({ text: /ran out of time/ }), 'says why').toBeDefined()
   expect(await ui.find({ key: 'graph-folder' }), 'can be tried again').toBeDefined()
   expect(await ui.find({ key: 'graph-session' }), 'the other stays hidden').toBeUndefined()
 })
 
-test('a waiting or pending agent holds the build open', { timeoutMs: 30000 }, async ($, on) => {
-  let status = 'waiting'
-  buildHooks(on, () => (status ? [{ id: 'b1', description: 'part', type: 'general-purpose', status }] : []))
-  const { ui, clock, tick } = await start($, on, {})
-  await ui.press({ key: 'graph-folder' })
-  await clock.settle()
-  await asked($)
-  await $.turn.complete(DONE)
-  await clock.settle()
-  await tick(3)
-  expect(await ui.find(CREATING), 'waiting').toBeDefined()
-  status = 'pending'
-  await tick(3)
-  expect(await ui.find(CREATING), 'pending').toBeDefined()
-  status = ''
-  await tick(2)
-  expect(await ui.find({ text: /has made no graph yet/ })).toBeDefined()
-})
-
 test('a graph that arrives after the failure is shown, and said once', { timeoutMs: 30000 }, async ($, on) => {
-  buildHooks(on, () => [])
   const files: Record<string, string> = {}
+  buildHooks(files, 'failed', 'Graphify made no graph.')
   const { ui, clock, said, tick, box } = await start($, on, files)
   await box('path empty')
   await clock.settle()
   await ui.press({ key: 'graph-folder' })
   await clock.settle()
-  await asked($)
-  await $.turn.complete(DONE)
-  await clock.settle()
-  await tick(2)
-  expect(await ui.find({ text: /has made no graph yet/ })).toBeDefined()
+  await tick()
+  expect(await ui.find({ text: /made no graph/ })).toBeDefined()
   files[FOLDER] = graphOf(2)
   await tick(2)
   expect(await ui.find({ text: /made no graph/ }), 'the message goes').toBeUndefined()
@@ -1551,19 +1496,15 @@ test('the border round a box in use laps in 1.55 s; its rings stay quick', () =>
 })
 
 test('a graph seen while its build still runs is said once, as built', { timeoutMs: 30000 }, async ($, on) => {
-  buildHooks(on, () => [])
-  on('turn.start', async (_$, e) => ({ turnId: (e as { turnId: string }).turnId }) as never)
   const files: Record<string, string> = {}
+  buildHooks(files)
   const { ui, clock, said, tick } = await start($, on, files)
   await ui.press({ key: 'graph-folder' })
   await clock.settle()
-  await asked($)
-  await $.turn.start({ turnId: 't1' } as never)
   files[FOLDER] = graphOf(2)
   await tick(2)
   expect(said, 'nothing while the build runs').toEqual([])
-  await $.turn.complete(DONE)
-  await clock.settle()
+  ends(files, 'done')
   await tick(2)
   expect(said).toEqual(['Live Inventory: graph built: 2 nodes, 1 link, folder'])
 })

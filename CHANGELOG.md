@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.30.0] - 2026-12-25
+### Changed
+- The Folder and Session buttons no longer run `/graphify` in the chat. They ask the `graphify-request.py` hook to build the graph in the background on Haiku, and the box follows its status file. Without that hook the buttons are not shown.
+
 ## [0.29.3] - 2026-12-24
 ### Changed
 - Taller and Shorter on the Graphify box are now + and −. They size the whole graph: the box height, the spread, the width (as far as the pane allows) and the dots.

@@ -67,10 +67,10 @@ const graphBoxAtom = atom({ plugin: 'live-inventory', key: 'graphBox' } as const
 const graphHtmlAtom = atom({ plugin: 'live-inventory', key: 'graphHtml' } as const, false)
 const graphDirAtom = atom({ plugin: 'live-inventory', key: 'graphDir' } as const, '')
 const graphNoteAtom = atom({ plugin: 'live-inventory', key: 'graphNote' } as const, '')
-const NO_BUILD: GraphBuild = { kind: '', ran: false, ended: false, error: '', failed: '' }
+const NO_BUILD: GraphBuild = { kind: '', status: '', folder: '', startedAt: 0, error: '', failed: '' }
 const buildAtom = atom({ plugin: 'live-inventory', key: 'graphRun' } as const, NO_BUILD)
 // Which of the two graphs already exist: a button whose graph is built is not shown.
-const builtAtom = atom({ plugin: 'live-inventory', key: 'graphBuilt' } as const, { folder: false, session: false })
+const builtAtom = atom({ plugin: 'live-inventory', key: 'graphBuilt' } as const, { folder: false, session: false, absent: false })
 const BUILD_KINDS = ['folder', 'session'] as const
 // + stops at this height.
 const TALL_MOST = 1600
@@ -742,16 +742,18 @@ const isBuilt = async ($: EngineInterface, kind: BuildKind) =>
 
 /** Notes which buttons are still needed. */
 async function readBuilt($: EngineInterface) {
-  const now = { folder: await isBuilt($, 'folder'), session: await isBuilt($, 'session') }
+  // No request script, no buttons: they could start nothing.
+  const absent = !(await $.fs.exists(requestScript($)))
+  const now = { folder: await isBuilt($, 'folder'), session: await isBuilt($, 'session'), absent }
   const had = await read($, builtAtom)
-  if (had.folder !== now.folder || had.session !== now.session) await update($, builtAtom, () => now)
+  if (had.folder !== now.folder || had.session !== now.session || had.absent !== now.absent) await update($, builtAtom, () => now)
   // A graph made after all, by an answered question or by hand, is shown like any other.
   const { failed } = await read($, buildAtom)
   if (failed && now[failed]) await showBuilt($, failed)
 }
 
 /** Ends a build that made its graph, and turns the box to it. */
-async function showBuilt($: EngineInterface, kind: BuildKind) {
+async function showBuilt($: EngineInterface, kind: BuildKind, built = '') {
   // Claimed in one write: the timer and a turn's end can both get here.
   let claimed = false
   await update($, buildAtom, cur => {
@@ -761,65 +763,77 @@ async function showBuilt($: EngineInterface, kind: BuildKind) {
   if (!claimed) return
   // A family graph is shown by default, so only the other one is chosen.
   const family = await familyFolder($)
-  const chosen = kind === 'session' ? !family : Boolean(family)
-  const dir = chosen ? await buildDir($, kind) : ''
+  const folder = built || (await buildDir($, kind))
+  const chosen = kind === 'session' ? folder !== family : Boolean(family)
+  const dir = chosen ? folder : ''
   await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
   await update($, graphAtom, () => NO_GRAPH)
   builtNow = { kind, out: await graphOut($) }
 }
 
-/** The folder and session buttons: run that /graphify command in this chat. One at a time. */
+/** The hooks script that builds a graph in the background, on Haiku. */
+const requestScript = ($: EngineInterface) => `${claudeDirOf($)}/hooks/graphify-request.py`
+
+// A status file untouched this long belongs to a build that died.
+const STALE_BUILD = 120_000
+
+async function failBuild($: EngineInterface, kind: BuildKind, error: string) {
+  await logError($, 'build', `${kind}: ${error}`)
+  await update($, buildAtom, cur => (cur.kind === kind ? { ...NO_BUILD, failed: kind, error } : cur))
+}
+
+/** Asks the hooks script for one build. It starts its own worker and answers with the status file to follow. */
+async function requestBuild($: EngineInterface, kind: BuildKind) {
+  try {
+    const args = [requestScript($), 'start', '--kind', kind, '--sid', await $.session.id(), '--cwd', await $.session.cwd()]
+    const run = (python: string) => $.process.run([python, ...args], { timeoutMs: 40_000 })
+    const ran = await run('python').catch(() => run('python3'))
+    const reply = JSON.parse(ran.stdout.trim().split('\n').pop() || '') as { ok?: boolean; error?: string; status?: string; folder?: string }
+    if (!reply.ok || !reply.status || !reply.folder) return await failBuild($, kind, reply.error || 'The build request was refused.')
+    const { status, folder } = reply
+    await update($, buildAtom, cur => (cur.kind === kind ? { ...cur, status, folder } : cur))
+  } catch (err) {
+    await failBuild($, kind, `The build could not be requested: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+/** The folder and session buttons: ask the hooks for that graph. Nothing is sent to the chat. One at a time. */
 async function startBuild($: EngineInterface, kind: BuildKind) {
+  const startedAt = await $.clock.now()
   let claimed = false
   // Claimed in one write, so a second press while the first is starting cannot start another.
   await update($, buildAtom, cur => {
     claimed = !cur.kind
-    return claimed ? { ...NO_BUILD, kind } : cur
+    return claimed ? { ...NO_BUILD, kind, startedAt } : cur
   })
   if (!claimed) {
     $.ui.toast(`Already creating the ${(await read($, buildAtom)).kind} graph.`)
     return
   }
-  // Not awaited: the command waits for the chat to be idle, and a press must not.
-  void $.command
-    .run({ command: 'graphify', args: kind })
-    .then(() => update($, buildAtom, cur => (cur.kind === kind ? { ...cur, resolved: true } : cur)))
-    .catch(async err => {
-      await logError($, 'build', err)
-      await update($, buildAtom, cur => (cur.kind === kind ? { ...NO_BUILD, failed: kind, error: `Could not run /graphify ${kind}: ${err instanceof Error ? err.message : String(err)}` } : cur))
-    })
+  // Not awaited: collecting a chat's history takes a while, and a press must not wait.
+  void requestBuild($, kind).catch(err => logError($, 'build', err))
 }
 
-// An agent in one of these may still be making the graph.
-const BUSY_AGENT = new Set(['pending', 'running', 'waiting'])
-// One idle look can fall between the last agent's end and the chat's next turn.
-const IDLE_CHECKS = 2
-
-/**
- * The chat is idle: the box shows the new graph once there is one. With none, the build fails only after its
- * command's turn did (or the command came back without one), and two timer looks in a row found no agent at
- * work; until then it stays "creating".
- */
-async function finishBuild($: EngineInterface, turnEnded: boolean) {
-  const build = await read($, buildAtom)
-  const { kind } = build
+/** Follows the status file the hooks script writes, until it says done or failed. */
+async function finishBuild($: EngineInterface) {
+  const { kind, status, folder, startedAt } = await read($, buildAtom)
   if (!kind) return
-  if (await isBuilt($, kind)) {
-    await showBuilt($, kind)
+  const now = await $.clock.now()
+  if (!status) {
+    if (now - startedAt > STALE_BUILD) await failBuild($, kind, 'The build request got no answer.')
+    return
+  }
+  let seen: { state?: string; error?: string; updatedAt?: number }
+  try {
+    seen = JSON.parse(String(await $.fs.read(status)))
+  } catch {
+    return failBuild($, kind, "The build's status file cannot be read.")
+  }
+  if (seen.state === 'done') {
+    await showBuilt($, kind, folder)
     await readGraphFile($)
-    return
-  }
-  // Still queued behind the chat's work, or its own turn has not ended.
-  if (!build.ran && !build.resolved) return
-  if (build.ran && !(turnEnded || build.ended)) return
-  const busy = (await $.agent.list()).some(a => BUSY_AGENT.has(a.status))
-  const idle = busy || turnEnded ? 0 : (build.idle ?? 0) + 1
-  if (idle < IDLE_CHECKS) {
-    if (build.ended !== build.ran || (build.idle ?? 0) !== idle) await update($, buildAtom, cur => (cur.kind === kind ? { ...cur, ended: cur.ran, idle } : cur))
-    return
-  }
-  const error = build.ran ? `/graphify ${kind} has made no graph yet. Claude may be waiting for your answer.` : `/graphify ${kind} did not start: its prompt never reached the chat.`
-  await update($, buildAtom, cur => (cur.kind === kind && cur.ran === build.ran ? { ...NO_BUILD, failed: kind, error } : cur))
+  } else if (seen.state !== 'running') await failBuild($, kind, seen.error || 'The build failed.')
+  else if (now - (seen.updatedAt ?? 0) > STALE_BUILD) await failBuild($, kind, 'The build stopped unexpectedly.')
 }
 
 /** A file's text. Above the engine's 4 MB a read, it is taken in pieces and joined before decoding. */
@@ -870,11 +884,8 @@ const many = (n: number, word: string) => `${grouped(n)} ${word}${n === 1 ? '' :
 /** One toast for what just changed in the box: a graph built, another graph shown, or one not drawn whole. */
 async function announce($: EngineInterface, out: string, view: GraphView, size: number) {
   // A graph written while its build still runs is said once, as built, when the build ends.
-  const { kind } = await read($, buildAtom)
-  if (kind && builtNow?.out !== out) {
-    const target = (kind === 'session' && (await familyFolder($))) || (await buildDir($, kind))
-    if (out === `${target}/graphify-out`) return
-  }
+  const { kind, folder } = await read($, buildAtom)
+  if (kind && builtNow?.out !== out && out === `${folder}/graphify-out`) return
   const built = builtNow?.out === out ? builtNow : null
   if (built) builtNow = null
   const other = shownGraph !== undefined && shownGraph !== out
@@ -1474,7 +1485,7 @@ export const register: Register = on => {
         if (!off) void readHooks($)
         // Live: a graph rebuilt outside this chat shows up too. Only a changed file is read.
         if (!off) void readGraphFile($)
-        if (!off) void read($, inv).then(async () => ((await read($, liveAtom)).working ? undefined : finishBuild($, false))).catch(err => logError($, 'build', err))
+        if (!off) void finishBuild($).catch(err => logError($, 'build', err))
       })
     void seed($)
       .then(() => readPlan($))
@@ -1519,24 +1530,6 @@ export const register: Register = on => {
     return ran
   }).catch(($, e, next) => next(e))
 
-  // The engine submits a command's prompt once it runs: from here the next turn to end is the build's.
-  on('prompt.submit', async ($, e, next) => {
-    if (e.command?.name !== 'graphify') return next(e)
-    const kind = e.command.args.trim().split(/\s+/)[0]
-    await update($, buildAtom, cur => (cur.kind && cur.kind === kind ? { ...cur, ran: true, ended: false, idle: 0 } : cur))
-    const sent = await next(e)
-    // Dropped further down: no turn will come of it.
-    const dropped = sent?.drop
-    if (dropped !== undefined) {
-      try {
-        await update($, buildAtom, cur => (cur.kind && cur.kind === kind ? { ...NO_BUILD, failed: cur.kind, error: `/graphify ${kind} did not start: ${dropped || 'its prompt was dropped'}` } : cur))
-      } catch (err) {
-        await logError($, 'build', err)
-      }
-    }
-    return sent
-  }).catch(($, e, next) => next(e))
-
   // What is happening right now, for the card at the top.
   on('turn.start', async ($, e, next) => {
     if (!off) {
@@ -1544,8 +1537,6 @@ export const register: Register = on => {
       if (id === undefined) {
         await keepOpen($)
         await setLive($, cur => ({ ...cur, working: true }))
-        // A new turn: the idle looks of a build start over.
-        await update($, buildAtom, cur => (cur.idle ? { ...cur, idle: 0 } : cur))
         const at = await $.clock.now()
         await setPet($, cur => ({ ...cur, actAt: at, doneAt: 0 }))
         await readTitle($)
@@ -1561,7 +1552,7 @@ export const register: Register = on => {
         await setLive($, () => IDLE)
         await petTurnDone($, e.reason === 'answer')
         await readAgents($)
-        await finishBuild($, true).catch(err => logError($, 'build', err))
+        await finishBuild($).catch(err => logError($, 'build', err))
         await readGraphFile($)
         await readTitle($)
       } else {
@@ -2166,7 +2157,7 @@ export const register: Register = on => {
       const last = (await read($, graphHtmlAtom)) ? 'Open' : graph.mtime ? '' : 'Hide'
       const built = await read($, builtAtom)
       // With a graph showing there is nothing to build from here; a build running or failed keeps its button.
-      const kinds = BUILD_KINDS.filter(kind => build.kind === kind || build.failed === kind || (!graph.mtime && !built[kind]))
+      const kinds = BUILD_KINDS.filter(kind => build.kind === kind || build.failed === kind || (!graph.mtime && !built.absent && !built[kind]))
       const labels = [...kinds.map(kind => (build.kind === kind ? 'creating' : capital(kind))), ...(last ? [last] : [])]
       const buttonCols = labels.reduce((sum, label) => sum + label.length + 5, 0)
       const shownKind = graph.nodes ? await graphKind($, await graphOut($)) : ''
