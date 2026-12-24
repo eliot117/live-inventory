@@ -663,7 +663,7 @@ async function graphSource($: EngineInterface, found: boolean): Promise<string> 
 /** Which of the two builds made the graph in this graphify-out: a session graph is one a chat family listed. */
 async function graphKind($: EngineInterface, out: string): Promise<BuildKind> {
   const dir = out.replace(/\/graphify-out$/, '')
-  if (dir.endsWith('/graphify-session')) return 'session'
+  if (dir.toLowerCase().endsWith('/graphify-session')) return 'session'
   const listed = Object.values(await sessionMap($)).some(entry => folderOf(entry?.folder).toLowerCase() === dir.toLowerCase())
   return listed ? 'session' : 'folder'
 }
@@ -2148,13 +2148,16 @@ export const register: Register = on => {
       // Open once there is a graph.html; Hide while no graph is built. Never both.
       const last = (await read($, graphHtmlAtom)) ? 'Open' : graph.mtime ? '' : 'Hide'
       const built = await read($, builtAtom)
-      // With a graph showing there is nothing to build from here; a build still running keeps its button.
-      const kinds = BUILD_KINDS.filter(kind => build.kind === kind || (!graph.mtime && !built[kind]))
+      // With a graph showing there is nothing to build from here; a build running or failed keeps its button.
+      const kinds = BUILD_KINDS.filter(kind => build.kind === kind || build.failed === kind || (!graph.mtime && !built[kind]))
       const labels = [...kinds.map(kind => (build.kind === kind ? 'creating' : kind)), ...(last ? [last] : [])]
       const buttonCols = labels.reduce((sum, label) => sum + label.length + 5, 0)
-      const graphCount = graph.nodes ? `${graph.nodes} nodes · ${graph.links} links · ${await graphKind($, await graphOut($))}` : ''
+      const shownKind = graph.nodes ? await graphKind($, await graphOut($)) : ''
+      let graphCount = shownKind ? `${graph.nodes} nodes · ${graph.links} links · ${shownKind}` : ''
       // The title row keeps its name and whole count beside the buttons, or they go on the row under it.
       const inTitle = Math.floor((width - 4 - buttonCols) * COL_PX) >= 82 + (8 + graphCount.length) * 8.5
+      // A terminal's title row is text, which nothing shortens: a narrow one drops the link count.
+      if (!Svg && shownKind && graphCount.length > width - 16 - (inTitle ? buttonCols : 0)) graphCount = `${graph.nodes} nodes · ${shownKind}`
       const buttons = (
         <Box key="buttons" flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
           {kinds.map((kind, i) => titleButton(`graph-${kind}`, labels[i]!))}

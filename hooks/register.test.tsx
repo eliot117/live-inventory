@@ -1347,6 +1347,18 @@ test('a dropped build prompt ends the build and says why', { timeoutMs: 30000 },
   expect(await ui.find(CREATING)).toBeUndefined()
 })
 
+test('a failed build keeps its button while another graph shows', { timeoutMs: 30000 }, async ($, on) => {
+  buildHooks(on, () => [])
+  const { ui, clock, tick, box } = await start($, on, { [`${VAULT}/graph-a/graphify-out/graph.json`]: graphOf(2) })
+  await ui.press({ key: 'graph-folder' })
+  await clock.settle()
+  await box('path graph-a')
+  await tick(2)
+  expect(await ui.find({ text: /\/graphify folder did not start/ }), 'says why').toBeDefined()
+  expect(await ui.find({ key: 'graph-folder' }), 'can be tried again').toBeDefined()
+  expect(await ui.find({ key: 'graph-session' }), 'the other stays hidden').toBeUndefined()
+})
+
 test('a waiting or pending agent holds the build open', { timeoutMs: 30000 }, async ($, on) => {
   let status = 'waiting'
   buildHooks(on, () => (status ? [{ id: 'b1', description: 'part', type: 'general-purpose', status }] : []))
