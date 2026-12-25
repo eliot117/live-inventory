@@ -692,7 +692,7 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
   }
   const shown = `${font} text-anchor="middle" font-size="11" font-weight="600" stroke="#1f1e1d" stroke-width="3" paint-order="stroke"`
   // A large graph has too many nodes to name each: pointing at any dot still shows its community's name.
-  const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text,.t{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}.hl{opacity:0;pointer-events:none}.n:hover .hl{opacity:1}svg:has(.n:hover>.hl) .base{opacity:.12}.t{font:700 13.5px -apple-system,Segoe UI,Arial,sans-serif;text-anchor:middle;stroke:#1f1e1d;stroke-width:3px;paint-order:stroke}</style>'
+  const style = '<style>svg::selection,svg ::selection{background:rgba(140,140,140,.35)}.n circle{stroke-opacity:0;stroke-width:2}.n text,.t{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}.hl{opacity:0;pointer-events:none}.n:hover .hl{opacity:1}svg:has(.n:hover>.hl) .base{opacity:.12}.t{font:700 13.5px -apple-system,Segoe UI,Arial,sans-serif;text-anchor:middle;stroke:#1f1e1d;stroke-width:3px;paint-order:stroke}</style>'
   // Everything at rest is one group, so pointing at a node can fade it all behind that node's own links.
   const body = `<g class="base">${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}</g>`
   // The pane stamps each moving light with the time it has reached: that room is kept free.

@@ -1,6 +1,6 @@
 {
   "name": "live-inventory",
-  "version": "0.30.4",
+  "version": "0.30.5",
   "description": "Side pane: to-do, context files, agents, connectors, plugins, skills, commands and hooks this chat used, with a live card of what Claude is doing",
   "author": {
     "name": "eliot117",
