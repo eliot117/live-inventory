@@ -394,6 +394,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(said, 'told where to look').toContain('The graph is ready: click the Browser tab in the side panel.')
   })
 
+  test(`/graphify-box open shows the graph (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const seen = openSetup(on, await graphPage(DRAWING), () => ({ result: 'ok' }))
+    await openPane($, seen.clock)
+    const ran = (await $.command.run({ command: 'graphify-box', args: 'open' } as never)) as { text?: string }
+    expect(ran.text).toBe('Opened the graph in the side panel.')
+    expect(seen.tabs.length, 'one tab').toBe(1)
+  })
+
   test(`Open says so in the box when the side panel cannot show it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const seen = openSetup(on, await graphPage(DRAWING), () => ({ deny: 'no side panel here' }))
     const ui = await openPane($, seen.clock)

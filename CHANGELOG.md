@@ -3,6 +3,9 @@
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
 ## [0.30.6] - 2026-12-25
+### Added
+- `/graphify-box open` shows the graph. A typed command leaves the focus in the chat, so the app can bring the graph to the front.
+
 ### Fixed
 - Open no longer says nothing when the app keeps the graph behind the Live Inventory panel. It closes that panel so the graph can come forward (`/inventory` brings it back); where other panels hold the same tab, the panel stays and a note says to click the Browser tab.
 

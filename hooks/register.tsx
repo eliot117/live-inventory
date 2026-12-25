@@ -1481,7 +1481,7 @@ export const register: Register = on => {
     parents.clear()
     transcripts.clear()
     await $.command.register({ name: 'inventory', description: 'Show the to-do list, files, connectors, plugins, skills and commands of this chat', immediate: true })
-    await $.command.register({ name: GRAPH_BOX_COMMAND, description: 'Turn the Graphify box off or on; "path <folder>" picks the graph this chat shows', immediate: true })
+    await $.command.register({ name: GRAPH_BOX_COMMAND, description: 'Turn the Graphify box off or on; "open" shows the graph; "path <folder>" picks the graph this chat shows', immediate: true })
     try {
       const tall = Number(await $.store.get('graphTall')) || 0
       await update($, graphTallAtom, () => tall)
@@ -1521,6 +1521,12 @@ export const register: Register = on => {
   on('command.run', { command: GRAPH_BOX_COMMAND }, async ($, e) => {
     const path = /^path(?:\s+(.*))?$/.exec(String(e.args ?? '').trim())
     if (path) return { text: await chooseGraph($, path[1]?.trim() ?? '') }
+    // Typed, so the message box holds the focus and the app lets the graph come to the front.
+    if (String(e.args ?? '').trim() === 'open') {
+      if (!(await $.fs.exists(await graphHtmlPath($)))) return { text: 'There is no graphify-out/graph.html to open.' }
+      await openGraphHtml($)
+      return { text: (await read($, graphNoteAtom)) || 'Opened the graph in the side panel.' }
+    }
     const show = graphBox === false
     const saved = await setGraphBox($, show)
     const note = saved ? '' : ' Could not save it to switches.json, so this applies to this chat only.'
