@@ -357,6 +357,43 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(used, 'the same tab, brought forward').toEqual(['tabs_context', 'tabs_select', 'show_pane'])
   })
 
+  test(`Open moves its own panel out of the way when the app keeps the graph behind it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const page = await graphPage(DRAWING)
+    const used: string[] = []
+    const opened: string[] = []
+    const closed = () => opened.filter(o => o === 'closed:live-inventory').length
+    setup(on, { '/Users/test/vault/graphify-out/graph.html': page.html }, opened, [], undefined, undefined, undefined, e => {
+      const call = e as { tool: string }
+      used.push(call.tool.split('__').pop()!)
+      if (call.tool === 'mcp__ccd_view__show_pane' && !closed()) return { result: 'What you asked for is open as a tab, but another tab stays in front of it. Tell the user which tab to pick.' }
+      return { result: 'ok' }
+    })
+    on('http.fetch', async () => ({ value: { status: 200, ok: true, headers: {}, text: page.answer } }) as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    await ui.press({ key: 'graph-open' })
+    expect(used.filter(t => t === 'show_pane').length, 'asked again once the panel had gone').toBe(2)
+    expect(closed(), 'the panel stepped aside').toBe(1)
+  })
+
+  test(`Open brings its panel back and says where the graph is when the app still keeps it behind (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const page = await graphPage(DRAWING)
+    const opened: string[] = []
+    const said: string[] = []
+    setup(on, { '/Users/test/vault/graphify-out/graph.html': page.html }, opened, [], undefined, undefined, undefined, e => {
+      const call = e as { tool: string }
+      if (call.tool === 'mcp__ccd_view__show_pane') return { result: 'What you asked for is open as a tab, but another tab stays in front of it. Tell the user which tab to pick.' }
+      return { result: 'ok' }
+    }, said)
+    on('http.fetch', async () => ({ value: { status: 200, ok: true, headers: {}, text: page.answer } }) as never)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    opened.length = 0
+    await ui.press({ key: 'graph-open' })
+    expect(opened, 'closed, then opened again').toEqual(['closed:live-inventory', 'live-inventory'])
+    expect(said, 'told where to look').toContain('The graph is ready: click the Browser tab in the side panel.')
+  })
+
   test(`Open says so in the box when the side panel cannot show it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const seen = openSetup(on, await graphPage(DRAWING), () => ({ deny: 'no side panel here' }))
     const ui = await openPane($, seen.clock)

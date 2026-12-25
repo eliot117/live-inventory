@@ -721,13 +721,22 @@ async function openGraphHtml($: EngineInterface) {
       $.ui.toast('graphify-out/graph.html is no longer there.')
       return
     }
+    // A first load of a new tab takes the app several seconds.
+    $.ui.toast('Opening the graph…')
     const at = await $.fs.stat(path).then(s => s.mtimeMs, () => 0)
     const page = (await freshCopy($, path)) || (await panelCopy($, path))
     // A tab already showing the page is only loaded again when the graph changed since it was last opened.
     const changed = openedAt !== `${page}|${at}`
-    await openInSidePanel($, page, changed).then(() => void (openedAt = `${page}|${at}`)).catch(err => {
+    const behind = await openInSidePanel($, page, changed, () => $.ui.close({ id: PANE }).catch(() => undefined)).catch(err => {
       throw new Error(`the side panel could not open it (${err instanceof Error ? err.message : err}). The page is ${page}`)
     })
+    openedAt = `${page}|${at}`
+    if (behind) {
+      // Stepping aside did not help (other panels hold the same tab), so the panel comes back.
+      await $.ui.open({ id: PANE, title: TITLE }).catch(() => undefined)
+      $.ui.toast("The graph is ready: click the Browser tab in the side panel.")
+      await logError($, 'show graph', new Error(behind))
+    }
   } catch (err) {
     await logError($, 'open graph', err)
     const why = err instanceof Error ? err.message : String(err)

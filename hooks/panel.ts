@@ -155,14 +155,36 @@ async function tabShowing($: EngineInterface, url: string): Promise<string> {
 /**
  * Shows a local page in the app's side panel: the tab that already has it, loaded again when `changed`, else a
  * new tab. Throws when the panel cannot; nothing else opens it.
+ *
+ * The app will not put a tab in front of the one the person last clicked in: it opens it behind and says so.
+ * `stepAside` then takes the pressed panel away, which works when that tab held nothing else.
+ * Answers '' once shown, else what the app said.
  */
-export async function openInSidePanel($: EngineInterface, path: string, changed: boolean): Promise<void> {
+export async function openInSidePanel($: EngineInterface, path: string, changed: boolean, stepAside: () => Promise<unknown>): Promise<string> {
   const url = `file:///${encodeURI(path.replace(/\\/g, '/').replace(/^\//, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')}`
   const tabId = await tabShowing($, url)
   const ran = tabId ? await $.tool.call({ tool: 'mcp__Claude_Browser__tabs_select', tabId }) : await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url })
   if (ran.deny !== undefined) throw new Error(ran.deny)
   if (ran.isError) throw new Error('the side panel refused the page')
   if (tabId && changed) await $.tool.call({ tool: 'mcp__Claude_Browser__navigate', tabId, url }).catch(() => undefined)
-  // The tab is open; bringing the panel forward is a nicety.
-  await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' }).catch(() => undefined)
+  let said = await showBrowser($)
+  if (BEHIND.test(said)) {
+    await stepAside()
+    said = await showBrowser($)
+  }
+  return NOT_SHOWN.test(said) ? said : ''
+}
+
+const BEHIND = /another tab stays in front/i
+const NOT_SHOWN = /another tab stays in front|brought forward|open in any window|window of its own|nothing was shown/i
+
+/** Brings the app's Browser pane forward, and answers with what the app said of it. */
+async function showBrowser($: EngineInterface): Promise<string> {
+  try {
+    const ran = await $.tool.call({ tool: 'mcp__ccd_view__show_pane', pane: 'preview' })
+    if (ran.deny !== undefined) return `nothing was shown: ${ran.deny}`
+    return ran.text ?? (typeof ran.result === 'string' ? ran.result : JSON.stringify(ran.result ?? ''))
+  } catch (err) {
+    return `nothing was shown: ${err instanceof Error ? err.message : err}`
+  }
 }
