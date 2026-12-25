@@ -1557,7 +1557,7 @@ test('every web script and stylesheet in a head is found, and anything else from
 test('the hover label sits above its dot, or below it at the top edge', () => {
   const view = readGraph(JSON.stringify({ nodes: ['a', 'b', 'c', 'd'].map(id => ({ id, label: id })), links: [{ source: 'a', target: 'b' }, { source: 'c', target: 'd' }] }), 1)!
   const picture = graphSvg(view, 420, 260)
-  const dots = [...picture.matchAll(/<g class="n"><circle cx="[\d.]+" cy="([\d.]+)" r="([\d.]+)"[^>]*\/><text y="([\d.]+)"/g)].map(m => m.slice(1).map(Number))
+  const dots = [...picture.matchAll(/<g class="n">(?:<g class="hl">.*?<\/g>)?<circle cx="[\d.]+" cy="([\d.]+)" r="([\d.]+)"[^>]*\/><text y="([\d.]+)"/g)].map(m => m.slice(1).map(Number))
   expect(dots.length, 'every node has a label').toBe(4)
   for (const [cy, ring, y] of dots) {
     // The ring is the dot's radius plus 2, and at least 6.

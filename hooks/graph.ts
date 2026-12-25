@@ -692,8 +692,9 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
   }
   const shown = `${font} text-anchor="middle" font-size="11" font-weight="600" stroke="#1f1e1d" stroke-width="3" paint-order="stroke"`
   // A large graph has too many nodes to name each: pointing at any dot still shows its community's name.
-  const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text,.t{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}.t{font:700 13.5px -apple-system,Segoe UI,Arial,sans-serif;text-anchor:middle;stroke:#1f1e1d;stroke-width:3px;paint-order:stroke}</style>'
-  const body = `${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}`
+  const style = '<style>.n circle{stroke-opacity:0;stroke-width:2}.n text,.t{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}.hl{opacity:0;pointer-events:none}.n:hover .hl{opacity:1}svg:has(.n:hover>.hl) .base{opacity:.12}.t{font:700 13.5px -apple-system,Segoe UI,Arial,sans-serif;text-anchor:middle;stroke:#1f1e1d;stroke-width:3px;paint-order:stroke}</style>'
+  // Everything at rest is one group, so pointing at a node can fade it all behind that node's own links.
+  const body = `<g class="base">${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}</g>`
   // The pane stamps each moving light with the time it has reached: that room is kept free.
   const room = SVG_MOST - (phased(body, 0).length - body.length)
   let rules = ''
@@ -714,6 +715,22 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
   const open = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${style}${rules ? `<style>${rules}</style>` : ''}${body}`
   // Drawn last, so the name shown under the pointer is above everything. A wider unseen ring is easier to point at.
   let hovers = ''
+  const near = view.top.map(() => new Set<number>())
+  for (const [a, b] of view.edges) {
+    if (!spots[a] || !spots[b] || a === b) continue
+    near[a]!.add(b)
+    near[b]!.add(a)
+  }
+  // Room for every node's plain hover comes first; what is left holds the highlights.
+  let spare = room - open.length - titled.length - 6 - n * 520
+  const dot = (i: number) => `<circle cx="${spots[i]!.x.toFixed(1)}" cy="${spots[i]!.y.toFixed(1)}" r="${spots[i]!.r.toFixed(1)}" fill="${color(view.top[i]!.group)}"/>`
+  // The node, its links a little wider, and the nodes they reach, all in their full colours.
+  const highlight = (i: number) => {
+    const p = spots[i]!
+    const d = [...near[i]!].map(j => `M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${spots[j]!.x.toFixed(1)} ${spots[j]!.y.toFixed(1)}`).join('')
+    const links = d && `<path d="${d}" fill="none" stroke="${color(view.top[i]!.group)}" stroke-width="1.8" stroke-opacity="0.9"/>`
+    return `<g class="hl">${links}${[...near[i]!, i].map(dot).join('')}</g>`
+  }
   for (let i = 0; i < n; i += 1) {
     const o = view.top[i]!
     const p = spots[i]!
@@ -722,8 +739,11 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
     const top = p.y - p.r - 21
     // Above the dot it sits 4px higher still, short of the picture's top edge.
     const y = top < 11 ? p.y + p.r + 14 : Math.max(11, top - 4)
+    const extra = highlight(i)
+    const lit = extra.length <= spare
+    if (lit) spare -= extra.length
     const one =
-      `<g class="n"><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(6, p.r + 2).toFixed(1)}" fill="transparent" stroke="${color(o.group)}"/>` +
+      `<g class="n">${lit ? extra : ''}<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.max(6, p.r + 2).toFixed(1)}" fill="transparent" stroke="${color(o.group)}"/>` +
       `<text y="${y.toFixed(1)}" ${shown} fill="#ffffff"><tspan x="${held(p.x, said)}">${esc(said)}</tspan><tspan x="${held(p.x, o.community, 3.5)}" dy="16" font-size="13.5" font-weight="700" fill="${color(o.group)}">${esc(o.community)}</tspan></text></g>`
     if (open.length + hovers.length + one.length + titled.length + 6 > room) break
     hovers += one

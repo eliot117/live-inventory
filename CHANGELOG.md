@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.30.4] - 2026-12-25
+### Changed
+- Pointing at a node widens its links, shows it and its neighbours in full colour, and fades the rest of the graph.
+
 ## [0.30.3] - 2026-12-25
 ### Changed
 - Node colours in the Graphify preview have a little less contrast.
