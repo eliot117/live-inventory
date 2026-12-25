@@ -677,7 +677,8 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
     }
     for (const o of alike.values()) inGroup[o.k] += `<path d="${o.d}" stroke="${o.stroke}" stroke-width="${o.wide}" stroke-linecap="round"/>`
   }
-  const dots = inGroup.map((body, k) => `<g class="c${k}">${body}</g>`).join('')
+  // Dots are let through to the dark ground a little, so their colours stand out less sharply.
+  const dots = inGroup.map((body, k) => `<g class="c${k}" opacity="0.87">${body}</g>`).join('')
   const names = titles
     .map(
       o =>
