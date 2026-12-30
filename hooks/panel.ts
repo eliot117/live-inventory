@@ -157,26 +157,36 @@ async function tabShowing($: EngineInterface, url: string): Promise<string> {
  * new tab. Throws when the panel cannot; nothing else opens it.
  *
  * The app will not put a tab in front of the one the person last clicked in: it opens it behind and says so.
- * `stepAside` then takes the pressed panel away, which works when that tab held nothing else.
+ * Then the page is opened in the default browser, which brings itself forward.
  * Answers '' once shown, else what the app said.
  */
-export async function openInSidePanel($: EngineInterface, path: string, changed: boolean, stepAside: () => Promise<unknown>): Promise<string> {
+export async function openInSidePanel($: EngineInterface, path: string, changed: boolean): Promise<string> {
   const url = `file:///${encodeURI(path.replace(/\\/g, '/').replace(/^\//, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')}`
   const tabId = await tabShowing($, url)
   const ran = tabId ? await $.tool.call({ tool: 'mcp__Claude_Browser__tabs_select', tabId }) : await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url })
   if (ran.deny !== undefined) throw new Error(ran.deny)
   if (ran.isError) throw new Error('the side panel refused the page')
   if (tabId && changed) await $.tool.call({ tool: 'mcp__Claude_Browser__navigate', tabId, url }).catch(() => undefined)
-  let said = await showBrowser($)
-  if (BEHIND.test(said)) {
-    await stepAside()
-    said = await showBrowser($)
-  }
+  const said = await showBrowser($)
+  if (BEHIND.test(said) && (await openOutside($, path))) return ''
   return NOT_SHOWN.test(said) ? said : ''
 }
 
 const BEHIND = /another tab stays in front/i
 const NOT_SHOWN = /another tab stays in front|brought forward|open in any window|window of its own|nothing was shown/i
+
+/** Opens the page with the system's own handler. False when that failed. */
+async function openOutside($: EngineInterface, path: string): Promise<boolean> {
+  const env = { MODS_OPEN: path }
+  try {
+    const done = (await isWin($))
+      ? await ps($, 'Start-Process -FilePath $env:MODS_OPEN', env, { timeoutMs: 15_000 })
+      : await $.process.run(['sh', '-c', 'if command -v open >/dev/null; then open "$MODS_OPEN"; else xdg-open "$MODS_OPEN"; fi'], { env, timeoutMs: 15_000 })
+    return done.exitCode === 0
+  } catch {
+    return false
+  }
+}
 
 /** Brings the app's Browser pane forward, and answers with what the app said of it. */
 async function showBrowser($: EngineInterface): Promise<string> {

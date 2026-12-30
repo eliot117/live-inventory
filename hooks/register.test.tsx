@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
-import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset, LAP_MS } from './art'
+import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset, LAP_MS, petDrawings } from './art'
 import { LAYOUT, graphHeight, graphSvg, readGraph } from './graph'
 import { webParts } from './panel'
 const MEMORY = [
@@ -26,7 +26,10 @@ const disk = (path: string) => {
 type Cmd = { name: string; description: string; source: string; plugin?: string }
 
 // What the hooks' request script answers in this test, given its arguments.
-let answerRequest: (argv: string[]) => object = () => ({ ok: false, error: 'no request expected' })
+let answerRequest: (argv: string[]) => object | Promise<object> = () => ({ ok: false, error: 'no request expected' })
+
+// Told about every file read, for a test that watches them.
+let onRead: (path: string, length?: number) => void = () => {}
 
 function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][], commands: Cmd[] = [], gate?: Promise<void>, history: unknown[] = [], onTool?: (e: unknown) => unknown, said: string[] = []) {
   on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
@@ -57,7 +60,8 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
     return { value: path.endsWith('graphify-request.py') ? !files.noRequestScript : path in files } as never
   })
   on('fs.read', async ($, e) => {
-    const { path, as } = e as { path: string; as?: string }
+    const { path, as, length } = e as { path: string; as?: string; length?: number }
+    onRead(disk(path), length)
     const text = files[disk(path)] ?? ''
     return { value: as === 'bytes' ? { base64: btoa(String.fromCharCode(...new TextEncoder().encode(text))) } : text } as never
   })
@@ -75,7 +79,7 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
   on('process.run', async ($, e) => {
     const argv = [...(e as { argv: readonly string[] }).argv]
     runs.push(argv)
-    if (argv.some(a => a.endsWith('graphify-request.py'))) return { value: { exitCode: 0, stdout: `${JSON.stringify(answerRequest(argv))}\n`, stderr: '' } } as never
+    if (argv.some(a => a.endsWith('graphify-request.py'))) return { value: { exitCode: 0, stdout: `${JSON.stringify(await answerRequest(argv))}\n`, stderr: '' } } as never
     const run = e as { env?: Record<string, string>; init?: { env?: Record<string, string> } }
     const env = run.init?.env ?? run.env
     // Windows passes the file to open in the environment.
@@ -357,30 +361,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(used, 'the same tab, brought forward').toEqual(['tabs_context', 'tabs_select', 'show_pane'])
   })
 
-  test(`Open moves its own panel out of the way when the app keeps the graph behind it (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`Open uses the default browser when the app keeps the graph tab behind (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const page = await graphPage(DRAWING)
-    const used: string[] = []
-    const opened: string[] = []
-    const closed = () => opened.filter(o => o === 'closed:live-inventory').length
-    setup(on, { '/Users/test/vault/graphify-out/graph.html': page.html }, opened, [], undefined, undefined, undefined, e => {
-      const call = e as { tool: string }
-      used.push(call.tool.split('__').pop()!)
-      if (call.tool === 'mcp__ccd_view__show_pane' && !closed()) return { result: 'What you asked for is open as a tab, but another tab stays in front of it. Tell the user which tab to pick.' }
-      return { result: 'ok' }
-    })
-    on('http.fetch', async () => ({ value: { status: 200, ok: true, headers: {}, text: page.answer } }) as never)
-    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
-    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
-    await ui.press({ key: 'graph-open' })
-    expect(used.filter(t => t === 'show_pane').length, 'asked again once the panel had gone').toBe(2)
-    expect(closed(), 'the panel stepped aside').toBe(1)
-  })
-
-  test(`Open brings its panel back and says where the graph is when the app still keeps it behind (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    const page = await graphPage(DRAWING)
+    const runs: string[][] = []
     const opened: string[] = []
     const said: string[] = []
-    setup(on, { '/Users/test/vault/graphify-out/graph.html': page.html }, opened, [], undefined, undefined, undefined, e => {
+    setup(on, { '/Users/test/vault/graphify-out/graph.html': page.html }, opened, runs, undefined, undefined, undefined, e => {
       const call = e as { tool: string }
       if (call.tool === 'mcp__ccd_view__show_pane') return { result: 'What you asked for is open as a tab, but another tab stays in front of it. Tell the user which tab to pick.' }
       return { result: 'ok' }
@@ -389,9 +375,22 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     opened.length = 0
+    runs.length = 0
     await ui.press({ key: 'graph-open' })
-    expect(opened, 'closed, then opened again').toEqual(['closed:live-inventory', 'live-inventory'])
-    expect(said, 'told where to look').toContain('The graph is ready: click the Browser tab in the side panel.')
+    expect(runs.some(r => /Start-Process|xdg-open/.test(r.join(' '))), 'handed to the system').toBe(true)
+    expect(opened, 'own panel left as it was').toEqual([])
+    expect(said.filter(t => t.includes('Browser tab')), 'no notice').toEqual([])
+    expect(await ui.find({ key: 'open-note' }), 'no message').toBeUndefined()
+  })
+
+  test(`Open names the page when nothing brought it to the front (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const page = await graphPage(DRAWING)
+    const files = { '/Users/test/vault/graphify-out/graph.html': page.html }
+    const clock = setup(on, files, [], [], undefined, undefined, undefined, e => ((e as { tool: string }).tool === 'mcp__ccd_view__show_pane' ? { deny: 'no window' } : { result: 'ok' }))
+    on('http.fetch', async () => ({ value: { status: 200, ok: true, headers: {}, text: page.answer } }) as never)
+    const ui = await openPane($, clock)
+    await ui.press({ key: 'graph-open' })
+    expect(await ui.find({ text: /Open: the app did not bring the graph to the front\. The page is .*graph-panel\.html/ }), 'message').toBeDefined()
   })
 
   test(`/graphify-box open shows the graph (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -460,12 +459,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
       const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
       await ui.press({ key: `graph-${kind}` })
       await clock.settle()
-      await ui.press({ key: `graph-${kind}` })
-      await clock.settle()
       const calls = runs.filter(argv => argv.includes('--kind'))
-      expect(calls.length, 'one request, however often pressed').toBe(1)
+      expect(calls.length, 'one request').toBe(1)
       expect(calls[0]!.slice(-6), 'kind, chat and folder').toEqual(['--kind', kind, '--sid', 'sid', '--cwd', '/Users/test/vault'])
       expect(await ui.find({ type: 'Text', text: /^ {2}creating {2}$/ }), 'reads creating').toBeDefined()
+      expect(await ui.find({ text: /No graph (in|for)/ }), 'no empty line while creating').toBeUndefined()
+      expect(await ui.find({ key: `graph-${kind === 'folder' ? 'session' : 'folder'}` }), 'the other button is hidden').toBeUndefined()
+      expect((await ui.find({ type: 'Text', text: new RegExp(`^Your ${kind} Graphify graph is being created…$`) }))?.props.color, 'the line, in yellow').toBe('#ca8a04')
 
       files[`${folder}/graphify-out/graph.json`] = tiny
       files['/state/s.json'] = statusFile('done', 0)
@@ -500,6 +500,61 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await press()
     expect(await ui.find({ text: /stopped unexpectedly/ }), 'dead').toBeDefined()
     expect(await ui.find({ key: 'graph-folder' }), 'offered again').toBeDefined()
+  })
+
+  test(`a press on creating cancels the build (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const runs: string[][] = []
+    answerRequest = argv => (argv.includes('cancel') ? { ok: true } : { ok: true, status: '/state/s.json', folder: '/Users/test/vault' })
+    const clock = setup(on, files, [], runs)
+    files['/state/s.json'] = statusFile('running', Number.MAX_SAFE_INTEGER)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    const press = async () => {
+      await ui.press({ key: 'graph-folder' })
+      await clock.settle()
+    }
+    const cancels = () => runs.filter(argv => argv.includes('cancel')).map(argv => argv.slice(-3))
+    await press()
+    await press()
+    expect(cancels(), 'the job is asked to stop').toEqual([['cancel', '--folder', '/Users/test/vault']])
+    expect(await ui.find({ type: 'Text', text: /^ {2}creating {2}$/ }), 'no longer creating').toBeUndefined()
+    expect(await ui.find({ key: 'graph-session' }), 'both buttons are back').toBeDefined()
+    expect(await ui.find({ text: /is being created/ }), 'no creating line').toBeUndefined()
+
+    // Another chat cancelled it: the box stops quietly.
+    await press()
+    files['/state/s.json'] = statusFile('cancelled', 0)
+    await clock.advance(3000)
+    await clock.settle()
+    expect(await ui.find({ type: 'Text', text: /^ {2}creating {2}$/ }), 'cancelled elsewhere').toBeUndefined()
+    expect(await ui.find({ text: /build failed/ }), 'not a failure').toBeUndefined()
+  })
+
+  test(`a build cancelled before the hooks answer is stopped once they do (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const files: Record<string, string> = {}
+    const runs: string[][] = []
+    let answer: (reply: object) => void = () => undefined
+    const late = new Promise<object>(resolve => {
+      answer = resolve
+    })
+    answerRequest = argv => (argv.includes('cancel') ? { ok: true } : late)
+    const clock = setup(on, files, [], runs)
+    files['/state/s.json'] = statusFile('running', Number.MAX_SAFE_INTEGER)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    const cancels = () => runs.filter(argv => argv.includes('cancel')).map(argv => argv.slice(-3))
+    await ui.press({ key: 'graph-folder' })
+    expect(await ui.find({ text: /is being created/ }), 'waiting for the answer').toBeDefined()
+    await ui.press({ key: 'graph-folder' })
+    expect(await ui.find({ text: /is being created/ }), 'cancelled at once').toBeUndefined()
+    expect(cancels(), 'no folder to name yet').toEqual([])
+    answer({ ok: true, status: '/state/s.json', folder: '/Users/test/vault' })
+    await clock.settle()
+    expect(cancels(), 'the job is stopped').toEqual([['cancel', '--folder', '/Users/test/vault']])
+    expect(await ui.find({ text: /is being created/ }), 'stays cancelled').toBeUndefined()
   })
 
   const LIST = '~/.claude/graphify-sessions.json'
@@ -1459,6 +1514,22 @@ function buildHooks(files: Record<string, string>, state = 'running', error = ''
 }
 const ends = (files: Record<string, string>, state: string, error = '') => (files[STATUS] = JSON.stringify({ v: 1, state, error, updatedAt: 0 }))
 
+test('a build that left files out says so, quietly and cut to fit', { timeoutMs: 30000 }, async ($, on) => {
+  const files: Record<string, string> = {}
+  buildHooks(files)
+  const { ui, clock, tick } = await start($, on, files)
+  await ui.press({ key: 'graph-folder' })
+  await clock.settle()
+  files[FOLDER] = graphOf(2)
+  const note = `missed 40 files: ${Array.from({ length: 40 }, (_, i) => `file${i}.md`).join(', ')}`
+  files[STATUS] = JSON.stringify({ v: 1, state: 'done', note, updatedAt: 0 })
+  await tick(2)
+  const shown = await ui.find({ text: /^missed 40 files: file0\.md/ })
+  expect(shown, 'said, count first').toBeDefined()
+  expect(shown!.text.length, 'cut short').toBeLessThan(note.length)
+  expect(shown!.props.dimColor, 'quiet').toBe(true)
+})
+
 test('without the hooks script the box offers no build buttons', { timeoutMs: 30000 }, async ($, on) => {
   const { ui } = await start($, on, { noRequestScript: '1' })
   expect(await ui.find({ key: 'graph-folder' })).toBeUndefined()
@@ -1618,3 +1689,129 @@ test('a tag that cannot be built in without changing what it does is refused', (
     expect(() => webParts(tag), tag).toThrow(/cannot be built in/)
 })
 
+
+// ---- What a chat costs while it sits there: the disk is looked at on a timer and at every draw. ----
+
+/** Like start(), counting how often one file is looked at. */
+async function startWatching($: Dollar, on: On, files: Record<string, string>, watched: string) {
+  const looked = { n: 0 }
+  const clock = setup(on, files, [], [])
+  on('fs.stat', async (_$, e) => {
+    const path = disk((e as { path: string }).path)
+    if (path === watched) looked.n += 1
+    return { value: { size: (files[path] ?? '').length, mtimeMs: 5, kind: 'file', isLink: false } } as never
+  })
+  await $.session.start({ source: 'startup', cwd: VAULT, surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'desktop', component: 'Pane', requestId: 'live-inventory', props: paneProps })
+  const tick = async (times = 1) => {
+    for (let i = 0; i < times; i += 1) {
+      await clock.advance(3000)
+      await clock.settle()
+    }
+  }
+  return { ui, clock, tick, looked }
+}
+const PROJECTS = { '~/.claude/projects': '' }
+const SHARED = '/Users/other/fam/graphify-out/graph.json'
+const folders = (on: On) => {
+  const seen = { n: 0 }
+  on('fs.list', async () => {
+    seen.n += 1
+    return { value: ['-Users-test-vault', 'other'].map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })) } as never
+  })
+  return seen
+}
+
+test('a chat with no transcript yet does not search every project folder on every tick', { timeoutMs: 30000 }, async ($, on) => {
+  const listed = folders(on)
+  const files: Record<string, string> = { ...PROJECTS, [FOLDER]: graphOf(2), [SHARED]: graphOf(3), [FAMILY_LIST]: JSON.stringify({ parent: { folder: '/Users/other/fam' } }) }
+  const { ui, tick } = await start($, on, files)
+  const atStart = listed.n
+  await tick(5)
+  expect(listed.n - atStart, 'none within half a minute').toBe(0)
+  await tick(8)
+  expect(listed.n - atStart, 'then looked for again').toBe(1)
+  // Its own place is still looked at every time.
+  files[HERE] = cameFrom('sid', 'parent')
+  await tick(2)
+  expect(await ui.find({ text: /Session graph \(shared\): \/Users\/other\/fam/ })).toBeDefined()
+})
+
+test("an ancestor's transcript beside this chat's is found without listing the project folders", { timeoutMs: 30000 }, async ($, on) => {
+  const listed = folders(on)
+  const { ui } = await start($, on, {
+    ...PROJECTS,
+    [FOLDER]: graphOf(2),
+    [SHARED]: graphOf(3),
+    [FAMILY_LIST]: JSON.stringify({ grand: { folder: '/Users/other/fam' } }),
+    [HERE]: cameFrom('sid', 'parent'),
+    '~/.claude/projects/-Users-test-vault/parent.jsonl': cameFrom('parent', 'grand'),
+  })
+  expect(await ui.find({ text: /Session graph \(shared\): \/Users\/other\/fam/ })).toBeDefined()
+  expect(listed.n).toBe(0)
+})
+
+test('a long transcript with no family record is not looked at again for one', { timeoutMs: 30000 }, async ($, on) => {
+  const files = { [FOLDER]: graphOf(2), [HERE]: `${'x'.repeat(300 * 1024)}\n`, [FAMILY_LIST]: JSON.stringify({ other: { folder: '/Users/other/fam' } }) }
+  const { tick, looked } = await startWatching($, on, files, HERE)
+  const atStart = looked.n
+  await tick(4)
+  expect(looked.n - atStart, 'once a tick, to count hooks').toBe(4)
+})
+
+test('a tick and a draw each look the family graph up once', { timeoutMs: 30000 }, async ($, on) => {
+  const files = { [FOLDER]: graphOf(2), [HERE]: cameFrom('sid', 'parent'), [FAMILY_LIST]: JSON.stringify({ other: { folder: '/Users/other/fam' } }) }
+  const { ui, clock, tick, looked } = await startWatching($, on, files, FAMILY_LIST)
+  await tick()
+  let before = looked.n
+  await tick(3)
+  expect(looked.n - before, 'once a tick').toBe(3)
+  before = looked.n
+  await ui.press({ key: 'sec-files' })
+  await clock.settle()
+  expect(await ui.find({ text: /Folder graph/ })).toBeDefined()
+  expect(looked.n - before, 'the folder once, the kind of graph once').toBe(2)
+})
+
+test('the settings are read only when the transcript has new lines to name hooks in', { timeoutMs: 30000 }, async ($, on) => {
+  const read = { n: 0 }
+  on('settings.read', async () => {
+    read.n += 1
+    return { value: {} } as never
+  })
+  const files: Record<string, string> = { [HERE]: '{"type":"user"}\n' }
+  const { tick } = await start($, on, files)
+  const atStart = read.n
+  await tick(4)
+  expect(read.n - atStart, 'nothing new').toBe(0)
+  files[HERE] += '{"type":"user"}\n'
+  await tick()
+  expect(read.n - atStart, 'once for the new line').toBe(1)
+})
+
+test('a long transcript is never read whole when a chat with earlier calls loads', { timeoutMs: 30000 }, async ($, on) => {
+  const files: Record<string, string> = { [HERE]: `${'x'.repeat(5 * 1024 * 1024)}\n` }
+  const history = [{ role: 'assistant', text: '', toolUses: [{ tool_use_id: 'u1', tool: 'mcp__claude_ai_Notion__notion-search', input: {} }] }]
+  const clock = setup(on, files, [], [], [], undefined, history)
+  on('fs.stat', async (_$, e) => ({ value: { size: (files[disk((e as { path: string }).path)] ?? '').length, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+  const whole: string[] = []
+  onRead = (path, length) => void (path === HERE && length === undefined && whole.push(path))
+  await $.session.start({ source: 'startup', cwd: VAULT, surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'desktop', component: 'Pane', requestId: 'live-inventory', props: paneProps })
+  expect(await ui.find({ text: /Notion/ }), 'the earlier call is still counted').toBeDefined()
+  onRead = () => {}
+  expect(whole).toEqual([])
+})
+
+test("the pet's frames are built once for a pose, not at every draw", () => {
+  const card = (pose: 'idle' | 'hop') => liveCard({ working: false, chips: [], pose }).spark
+  card('hop')
+  const before = petDrawings.count
+  const first = card('idle')
+  expect(card('idle')).toBe(first)
+  expect(petDrawings.count - before, 'one drawing for two draws').toBe(1)
+  expect(card('hop'), 'another pose is another picture').not.toBe(first)
+  expect(card('idle'), 'and back again is the same one').toBe(first)
+})

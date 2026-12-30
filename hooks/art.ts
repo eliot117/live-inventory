@@ -252,6 +252,18 @@ export const CARD_PARTS: Record<CardPart, { y: number; h: number }> = {
   grid: { y: 128, h: 140 },
 }
 
+// The pet's frames take long to build and follow from its pose alone, so the last drawing is kept.
+let drawnPet: { pose: Pose; body: string } | undefined
+/** How many times the pet has been drawn afresh, for the tests. */
+export const petDrawings = { count: 0 }
+function petBody(pose: Pose, cx: number): string {
+  if (drawnPet?.pose !== pose) {
+    petDrawings.count += 1
+    drawnPet = { pose, body: petPose2Svg(pose, cx, 84, 5, undefined, 5.6) }
+  }
+  return drawnPet.body
+}
+
 /**
  * The narrow card beside the to-do list: the pixel pet and one counter for each box.
  * No background of its own, so it sits inside the pane's box in a light or a dark theme.
@@ -282,7 +294,7 @@ export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose })
   const part = (id: CardPart, body: string, h = CARD_PARTS[id].h) => SVG(CARD_W, h, body, `0 ${CARD_PARTS[id].y} ${CARD_W} ${h}`)
   return {
     // glowup's pixel pet in place of the Claude mark: 5 units a pixel across and a little more down, feet a little below the middle.
-    spark: part('spark', petPose2Svg(pose, mid, 84, 5, undefined, 5.6)),
+    spark: part('spark', petBody(pose, mid)),
     grid: part('grid', grid, gridH(chips)),
   }
 }

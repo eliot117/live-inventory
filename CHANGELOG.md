@@ -2,6 +2,29 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.30.9] - 2026-12-30
+### Fixed
+- When neither the side panel nor the default browser brings the graph to the front, the Graphify box says so and names the page. Since 0.30.7, Open could seem to do nothing.
+
+## [0.30.8] - 2026-12-26
+### Added
+- When a build ends with files left out, the Graphify box says so in a dim line or two, from the `note` in the build's status file.
+
+### Changed
+- The line during a build now reads "Your session Graphify graph is being created…" (or "folder").
+
+### Fixed
+- Less disk work while a chat sits there, with nothing changed on screen. A chat with no transcript yet no longer searches every project folder every 3 seconds, a draw and a timer tick each look up the family graph once, settings are read only when there are new hook lines, and the pet's frames are built once per pose. Loading no longer reads the whole transcript for call times, which the pane stopped showing in 0.14.0.
+
+## [0.30.7] - 2026-12-25
+### Fixed
+- When the app keeps the graph tab behind (you just clicked in a panel), Open now opens the page in your default browser. The "click the Browser tab" notice is gone, and Live Inventory stays open.
+
+### Changed
+- While a graph is being created, only its own button shows, and the box no longer says there is no graph yet.
+- The line under it now reads "Your folder graph is being created…" (or "session"), in yellow.
+- A press on "creating" cancels the build. This needs the `cancel` command of the hooks' `graphify-request.py`.
+
 ## [0.30.6] - 2026-12-25
 ### Added
 - `/graphify-box open` shows the graph. A typed command leaves the focus in the chat, so the app can bring the graph to the front.

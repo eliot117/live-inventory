@@ -172,6 +172,8 @@ export type GraphBuild = {
   startedAt: number
   error: string
   failed: BuildKind | ''
+  /** What the last build left out, as its status file says it. */
+  note: string
 }
 
 /** Hook firings by event, and how far into the transcript they are read. */
