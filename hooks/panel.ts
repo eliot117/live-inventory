@@ -158,9 +158,9 @@ async function tabShowing($: EngineInterface, url: string): Promise<string> {
  *
  * The app will not put a tab in front of the one the person last clicked in: it opens it behind and says so.
  * Then the page is opened in the default browser, which brings itself forward.
- * Answers '' once shown, else what the app said.
+ * Answers where it was shown, or with `unseen`, what the app said when nothing brought it forward.
  */
-export async function openInSidePanel($: EngineInterface, path: string, changed: boolean): Promise<string> {
+export async function openInSidePanel($: EngineInterface, path: string, changed: boolean): Promise<{ where: 'the side panel' | 'your default browser' | ''; unseen: string }> {
   const url = `file:///${encodeURI(path.replace(/\\/g, '/').replace(/^\//, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')}`
   const tabId = await tabShowing($, url)
   const ran = tabId ? await $.tool.call({ tool: 'mcp__Claude_Browser__tabs_select', tabId }) : await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url })
@@ -168,8 +168,8 @@ export async function openInSidePanel($: EngineInterface, path: string, changed:
   if (ran.isError) throw new Error('the side panel refused the page')
   if (tabId && changed) await $.tool.call({ tool: 'mcp__Claude_Browser__navigate', tabId, url }).catch(() => undefined)
   const said = await showBrowser($)
-  if (BEHIND.test(said) && (await openOutside($, path))) return ''
-  return NOT_SHOWN.test(said) ? said : ''
+  if (BEHIND.test(said) && (await openOutside($, path))) return { where: 'your default browser', unseen: '' }
+  return NOT_SHOWN.test(said) ? { where: '', unseen: said } : { where: 'the side panel', unseen: '' }
 }
 
 const BEHIND = /another tab stays in front/i

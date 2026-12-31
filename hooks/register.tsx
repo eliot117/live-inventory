@@ -718,18 +718,19 @@ async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
 // Which page, at which version of graph.html, Open showed last.
 let openedAt = ''
 
-/** Shows the folder's graph.html in a tab of the app's side panel, or in the default browser when the app keeps that tab behind; the box says so when neither shows it. */
-async function openGraphHtml($: EngineInterface) {
+/** Shows the folder's graph.html in a tab of the app's side panel, or in the default browser when the app keeps that tab behind; the box says so when neither shows it. Answers in one line. */
+async function openGraphHtml($: EngineInterface): Promise<string> {
   // The first Open may be downloading; a second press meanwhile would race it.
-  if (opening) return
+  if (opening) return 'The graph is already being opened.'
   opening = true
   try {
     await update($, graphNoteAtom, () => '')
     const path = await graphHtmlPath($)
     if (!(await $.fs.exists(path))) {
       await update($, graphHtmlAtom, () => false)
-      $.ui.toast('graphify-out/graph.html is no longer there.')
-      return
+      const gone = 'graphify-out/graph.html is no longer there.'
+      $.ui.toast(gone)
+      return gone
     }
     // A first load of a new tab takes the app several seconds.
     $.ui.toast('Opening the graph…')
@@ -737,18 +738,20 @@ async function openGraphHtml($: EngineInterface) {
     const page = (await freshCopy($, path)) || (await panelCopy($, path))
     // A tab already showing the page is only loaded again when the graph changed since it was last opened.
     const changed = openedAt !== `${page}|${at}`
-    const behind = await openInSidePanel($, page, changed).catch(err => {
+    const { where, unseen } = await openInSidePanel($, page, changed).catch(err => {
       throw new Error(`the side panel could not open it (${err instanceof Error ? err.message : err}). The page is ${page}`)
     })
     openedAt = `${page}|${at}`
-    if (behind) {
-      await logError($, 'show graph', new Error(behind))
-      await update($, graphNoteAtom, () => `Open: the app did not bring the graph to the front. The page is ${page}`)
-    }
+    if (!unseen) return `Opened the graph in ${where}.`
+    await logError($, 'show graph', new Error(unseen))
+    const note = `Open: the app did not bring the graph to the front. The page is ${page}`
+    await update($, graphNoteAtom, () => note)
+    return note
   } catch (err) {
     await logError($, 'open graph', err)
-    const why = err instanceof Error ? err.message : String(err)
-    await update($, graphNoteAtom, () => `Open: ${why}`)
+    const note = `Open: ${err instanceof Error ? err.message : String(err)}`
+    await update($, graphNoteAtom, () => note)
+    return note
   } finally {
     opening = false
   }
@@ -818,13 +821,23 @@ async function askScript($: EngineInterface, args: string[]) {
   return JSON.parse(ran.stdout.trim().split('\n').pop() || '') as { ok?: boolean; error?: string; status?: string; folder?: string }
 }
 
+/** Asks the hooks script to stop the build in a folder. False, said in a toast, when it could not. */
+async function stopBuild($: EngineInterface, folder: string) {
+  const reply = await askScript($, ['cancel', '--folder', folder]).catch(err => ({ ok: false, error: '', why: err instanceof Error ? err.message : String(err) }))
+  if (reply.ok) return true
+  await logError($, 'build', `cancel: ${'why' in reply ? reply.why : reply.error || 'refused'}`)
+  $.ui.toast(reply.error || 'The build could not be cancelled.')
+  return false
+}
+
 /** Asks the hooks script for one build. It starts its own worker and answers with the status file to follow. */
 async function requestBuild($: EngineInterface, kind: BuildKind, seq: number) {
   try {
     const reply = await askScript($, ['start', '--kind', kind, '--sid', await $.session.id(), '--cwd', await $.session.cwd()])
     if (seq <= cancelSeq) {
       // Not stopped when the same kind was pressed again since: that press wants this job.
-      if (reply.ok && reply.folder && (await read($, buildAtom)).kind !== kind) await askScript($, ['cancel', '--folder', reply.folder])
+      const again = buildSeq > seq && (await read($, buildAtom)).kind === kind
+      if (reply.ok && reply.folder && !again) await stopBuild($, reply.folder)
       return
     }
     if (!reply.ok || !reply.status || !reply.folder) return await failBuild($, kind, reply.error || 'The build request was refused.')
@@ -841,13 +854,7 @@ async function requestBuild($: EngineInterface, kind: BuildKind, seq: number) {
 async function cancelBuild($: EngineInterface, kind: BuildKind) {
   cancelSeq = buildSeq
   const { folder, startedAt } = await read($, buildAtom)
-  if (folder) {
-    const reply = await askScript($, ['cancel', '--folder', folder]).catch(async err => {
-      await logError($, 'build', `cancel: ${err instanceof Error ? err.message : String(err)}`)
-      return { ok: false, error: '' }
-    })
-    if (!reply.ok) return void $.ui.toast(reply.error || 'The build could not be cancelled.')
-  }
+  if (folder && !(await stopBuild($, folder))) return
   await update($, buildAtom, cur => (cur.kind === kind && cur.startedAt === startedAt ? NO_BUILD : cur))
   $.ui.toast(`Cancelled the ${kind} graph build.`)
 }
@@ -1551,8 +1558,7 @@ export const register: Register = on => {
     // Typed, so the message box holds the focus and the app lets the graph come to the front.
     if (String(e.args ?? '').trim() === 'open') {
       if (!(await $.fs.exists(await graphHtmlPath($)))) return { text: 'There is no graphify-out/graph.html to open.' }
-      await openGraphHtml($)
-      return { text: (await read($, graphNoteAtom)) || 'Opened the graph in the side panel.' }
+      return { text: await openGraphHtml($) }
     }
     const show = graphBox === false
     const saved = await setGraphBox($, show)

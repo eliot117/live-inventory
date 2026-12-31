@@ -2,6 +2,12 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.30.10] - 2026-12-31
+### Fixed
+- `/graphify-box open` says where the graph opened: the side panel or the default browser. It always said the side panel.
+- When a build is cancelled before the hooks answer and they then cannot stop it, a second message says so. Before, only "Cancelled" showed while the build went on.
+- A build whose answer arrives at the very moment it is cancelled is stopped too.
+
 ## [0.30.9] - 2026-12-30
 ### Fixed
 - When neither the side panel nor the default browser brings the graph to the front, the Graphify box says so and names the page. Since 0.30.7, Open could seem to do nothing.

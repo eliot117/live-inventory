@@ -85,6 +85,8 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
     // Windows passes the file to open in the environment.
     const opening = env?.MODS_PATH
     if (opening) runs.push(['MODS_PATH', opening])
+    // The system's opener fails when a test says so.
+    if (env?.MODS_OPEN && files.noBrowser) return { value: { exitCode: 1, stdout: '', stderr: '' } } as never
     if (argv[0] === 'rm') delete files[disk(argv[2]!)]
     // What the system's file joiner does for graph-panel.html: it puts each kept block in a tag's place, by bytes.
     if (env?.MODS_PARTS) {
@@ -366,7 +368,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const runs: string[][] = []
     const opened: string[] = []
     const said: string[] = []
-    setup(on, { '/Users/test/vault/graphify-out/graph.html': page.html }, opened, runs, undefined, undefined, undefined, e => {
+    const files: Record<string, string> = { '/Users/test/vault/graphify-out/graph.html': page.html }
+    setup(on, files, opened, runs, undefined, undefined, undefined, e => {
       const call = e as { tool: string }
       if (call.tool === 'mcp__ccd_view__show_pane') return { result: 'What you asked for is open as a tab, but another tab stays in front of it. Tell the user which tab to pick.' }
       return { result: 'ok' }
@@ -381,6 +384,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(opened, 'own panel left as it was').toEqual([])
     expect(said.filter(t => t.includes('Browser tab')), 'no notice').toEqual([])
     expect(await ui.find({ key: 'open-note' }), 'no message').toBeUndefined()
+
+    const typed = async () => ((await $.command.run({ command: 'graphify-box', args: 'open' } as never)) as { text?: string }).text
+    expect(await typed(), 'the command names the browser').toBe('Opened the graph in your default browser.')
+    files.noBrowser = 'yes'
+    const unseen = /^Open: the app did not bring the graph to the front\. The page is .*graph-panel\.html/
+    expect(await typed(), 'the browser failed too').toMatch(unseen)
+    expect(await ui.find({ text: unseen }), 'said in the box').toBeDefined()
   })
 
   test(`Open names the page when nothing brought it to the front (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -532,6 +542,24 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await ui.find({ text: /build failed/ }), 'not a failure').toBeUndefined()
   })
 
+  test(`a refused cancel says why and keeps following the build (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const said: string[] = []
+    const files: Record<string, string> = {}
+    answerRequest = argv => (argv.includes('cancel') ? { ok: false, error: 'It cannot be cancelled here.' } : { ok: true, status: '/state/s.json', folder: '/Users/test/vault' })
+    const clock = setup(on, files, [], [], undefined, undefined, undefined, undefined, said)
+    files['/state/s.json'] = statusFile('running', Number.MAX_SAFE_INTEGER)
+    await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+    await clock.settle()
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    await ui.press({ key: 'graph-folder' })
+    await clock.settle()
+    await ui.press({ key: 'graph-folder' })
+    await clock.settle()
+    expect(said, 'why').toContain('It cannot be cancelled here.')
+    expect(said.filter(t => t.startsWith('Cancelled')), 'not called cancelled').toEqual([])
+    expect(await ui.find({ text: /is being created/ }), 'still followed').toBeDefined()
+  })
+
   test(`a build cancelled before the hooks answer is stopped once they do (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const files: Record<string, string> = {}
     const runs: string[][] = []
@@ -556,6 +584,29 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(cancels(), 'the job is stopped').toEqual([['cancel', '--folder', '/Users/test/vault']])
     expect(await ui.find({ text: /is being created/ }), 'stays cancelled').toBeUndefined()
   })
+
+  for (const [name, refusal, toast] of [
+    ['refused', async () => ({ ok: false, error: 'It cannot be cancelled here.' }), 'It cannot be cancelled here.'],
+    ['failed', async () => Promise.reject(new Error('no python')), 'The build could not be cancelled.'],
+  ] as const)
+    test(`a late cancel that ${name} is said (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+      const said: string[] = []
+      let answer: (reply: object) => void = () => undefined
+      const late = new Promise<object>(resolve => {
+        answer = resolve
+      })
+      answerRequest = argv => (argv.includes('cancel') ? refusal() : late)
+      const clock = setup(on, {}, [], [], undefined, undefined, undefined, undefined, said)
+      await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
+      await clock.settle()
+      const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+      await ui.press({ key: 'graph-folder' })
+      await ui.press({ key: 'graph-folder' })
+      expect(said, 'not said before the hooks answer').not.toContain(toast)
+      answer({ ok: true, status: '/state/s.json', folder: '/Users/test/vault' })
+      await clock.settle()
+      expect(said, 'the build goes on').toContain(toast)
+    })
 
   const LIST = '~/.claude/graphify-sessions.json'
   const HEAD = '~/.claude/projects/-Users-test-vault/sid.jsonl'
