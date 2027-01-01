@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.30.13] - 2027-01-01
+### Fixed
+- The pet, rings, box lights, to-do spinner and graph lights stood still: the app pauses every animation in a mod's frame while it rests, and a drawing redrawn then showed one new picture and stopped. The drawings now say to keep running.
+
 ## [0.30.12] - 2027-01-01
 ### Fixed
 - Rings, box lights, the to-do spinner, the pet and the graph's lights could stand still from the moment they appeared. The app draws them in sandboxed frames, where SVG's own animation does not always start. They now move by CSS.

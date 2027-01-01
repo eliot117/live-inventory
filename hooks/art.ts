@@ -302,12 +302,19 @@ export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose })
   }
 }
 
+// The desktop pauses every animation in a mod's frame once the app rests, and a frame loaded then shows one still picture.
+// Its rule is `body[marginwidth="1"] *{animation-play-state:paused!important}`: this one is more specific, so the loops run.
+export const AWAKE = '<style>body[marginwidth] svg,body[marginwidth] svg *{animation-play-state:running!important}</style>'
+
+/** A whole picture with a loop in it, made to keep moving in a frame the app has paused. */
+export const awake = (svg: string) => (svg.startsWith('<svg') && svg.includes('animation:') ? svg.replace('>', `>${AWAKE}`) : svg)
+
 /**
  * A redraw reloads a picture and would snap every loop back to its start, which looks like rocking.
  * This starts each loop where the clock says it already is, so circles carry on round.
  */
 export function phased(svg: string, now: number): string {
-  return svg.replace(/(animation:[\w-]+ ([\d.]+)s [\w-]+) infinite/g, (_, head, dur) => `${head} -${((now % (Number(dur) * 1000)) / 1000).toFixed(3)}s infinite`)
+  return awake(svg.replace(/(animation:[\w-]+ ([\d.]+)s [\w-]+) infinite/g, (_, head, dur) => `${head} -${((now % (Number(dur) * 1000)) / 1000).toFixed(3)}s infinite`))
 }
 
 /** True for a drawing with something travelling round: a spinning ring, or a light lapping a box. */

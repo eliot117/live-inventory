@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
-import { liveCard, progressBar, phased, stepIcon, turning, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset, LAP_MS, petDrawings } from './art'
+import { liveCard, progressBar, phased, stepIcon, turning, AWAKE, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset, LAP_MS, petDrawings } from './art'
 import { LAYOUT, graphHeight, graphSvg, readGraph } from './graph'
 import { webParts } from './panel'
 const MEMORY = [
@@ -1473,8 +1473,15 @@ test('the pixel pet and the to-do spinner run in a frame that a redraw leaves al
     expect(props?.isInteractive, 'drawn in a frame').toBe(true)
     // The pet flips frames; the to-do spinner turns whole circles.
     expect(String(props?.source)).toMatch(i === 0 ? /@keyframes li-walk-\d+\{[^<]*visibility:/ : /animation:li-turn /)
+    expect(String(props?.source), 'moves even when the app pauses the frame').toContain(AWAKE)
     expect(after[i]?.source, 'the same markup later').toBe(props?.source)
   })
+})
+
+test('a frame the app has paused still runs its loops', () => {
+  expect(phased(stepIcon('in_progress'), 0), 'a spinner').toContain(AWAKE)
+  expect(phased(sectionIcon('agents', true), 0), 'a ring').toContain(AWAKE)
+  expect(phased(progressBar(1, 4, 200), 0), 'nothing moving, nothing added').not.toContain(AWAKE)
 })
 
 test('the progress bar is grey with a green fill and nothing moving', () => {

@@ -1,6 +1,6 @@
 // The Graphify box: the folder's own knowledge graph (graphify-out/graph.json), drawn small. No engine calls.
 import type { GraphView } from '../types'
-import { esc, phased } from './art'
+import { esc, AWAKE, phased } from './art'
 import { dashes, looping } from './motion'
 
 export const NO_GRAPH: GraphView = { nodes: 0, links: 0, top: [], edges: [], mtime: 0 }
@@ -698,7 +698,7 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
   // Everything at rest is one group, so pointing at a node can fade it all behind that node's own links.
   const body = `<g class="base">${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}</g>`
   // The pane stamps each moving light with the time it has reached: that room is kept free.
-  const room = SVG_MOST - (phased(body, 0).length - body.length)
+  const room = SVG_MOST - AWAKE.length - (phased(body, 0).length - body.length)
   let rules = ''
   let titled = ''
   if (n > 300)

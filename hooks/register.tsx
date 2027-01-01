@@ -8,7 +8,7 @@ import type { GraphView } from '../types'
 import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
 import { GRAPH_H, graphHeight, LAYOUT, MAX_GRAPH_BYTES, MOST_LINKS, MOST_NODES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
-import { AMBER, CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
+import { AMBER, CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, awake, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
 import { NEEDS_YOU, isTestCommand, kindOf, petPose, poseExpires, type PetInput } from './pet'
 import { CONNECTOR_NAMES, connectorName as nameOf, splitTool } from './connectors'
@@ -1892,7 +1892,7 @@ export const register: Register = on => {
           <Box key={`todo:${i}`} flexDirection="row" width={Svg ? undefined : todoInner} marginTop={Svg && i > 0 ? 0.5 : 0} flexShrink={0}>
             <Box width={3} flexShrink={0} alignItems="flex-start">
               {Svg ? (
-                <Svg source={enlarged(stepIcon(st.status))} isInteractive={now} alt={done ? 'done' : now ? 'in progress' : 'waiting'} width={16} height={MARK_H} />
+                <Svg source={awake(enlarged(stepIcon(st.status)))} isInteractive={now} alt={done ? 'done' : now ? 'in progress' : 'waiting'} width={16} height={MARK_H} />
               ) : (
                 <Text color={done ? GOOD : now ? ACCENT : undefined} dimColor={!done && !now}>{mark}</Text>
               )}
@@ -2276,7 +2276,7 @@ export const register: Register = on => {
                 key={part}
                 // The pet runs in a frame, where the desktop plays animation, and its markup stays the same
                 // for as long as its pose does, so a redraw does not restart it.
-                {...(part === 'spark' ? { source: drawn.spark, isInteractive: true } : spin(`card:${part}`, drawn[part], clockNow))}
+                {...(part === 'spark' ? { source: awake(drawn.spark), isInteractive: true } : spin(`card:${part}`, drawn[part], clockNow))}
                 alt={{ spark: `Pixel pet: ${pose}`, grid: 'counts for each box' }[part]}
                 width={cardPx}
                 height={Math.round((cardPx * (part === 'grid' ? gridH(chips) : CARD_PARTS[part].h)) / CARD_W)}
