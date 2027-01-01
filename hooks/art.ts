@@ -120,9 +120,12 @@ export const orbit = (cx: number, cy: number, r: number, color: string) => {
 }
 
 /** The same lap round a rounded box: a lit stretch of its border travelling one way. */
+/** Round a small box the same lap looks hurried, so it takes longer. */
+const SMALL_BOX = 300
+const SMALL_LAP_MS = 2800
 const lap = (x: number, y: number, w: number, h: number, rx: number, color: string) =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="30 70">` +
-  `<animate attributeName="stroke-dashoffset" from="100" to="0" dur="${LAP_MS / 1000}s" repeatCount="indefinite"/></rect>`
+  `<animate attributeName="stroke-dashoffset" from="100" to="0" dur="${(2 * (w + h) < SMALL_BOX ? SMALL_LAP_MS : LAP_MS) / 1000}s" repeatCount="indefinite"/></rect>`
 
 /** The coloured tile on a box header. A ring turns round it while that box is in use. */
 export function sectionIcon(id: SectionId, live: boolean): string {

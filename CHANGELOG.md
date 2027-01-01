@@ -2,6 +2,16 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.30.11] - 2027-01-01
+### Added
+- A ↺ button between + and − puts the Graphify box back to its default size. It shows only when the size was changed.
+
+### Changed
+- The light round a small box takes 2.8 s a lap instead of 1.55 s.
+
+### Removed
+- The line in the Graphify box that said where the shown graph is. The title row still says Folder or Session.
+
 ## [0.30.10] - 2026-12-31
 ### Fixed
 - `/graphify-box open` says where the graph opened: the side panel or the default browser. It always said the side panel.

@@ -661,18 +661,6 @@ const shortPath = (cwd: string, path: string) => (path.startsWith(`${cwd}/`) || 
 /** A build's name as the box writes it: Folder, Session. */
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
 
-/** One line for the Graphify box: which graph it shows. Empty while there is none. `out` and `family` are what the caller found. */
-async function graphSource($: EngineInterface, out: string, family: string): Promise<string> {
-  // A graph the person picked needs no line.
-  if (!out || (await read($, graphDirAtom))) return ''
-  const cwd = slashes(await $.session.cwd()).replace(/\/$/, '')
-  const short = (path: string) => shortPath(cwd, path)
-  const session = `${cwd}/graphify-session/graphify-out`
-  if (family && out === `${family}/graphify-out`) return `Session graph (shared): ${short(family)}`
-  const kind = out === session ? 'Session graph' : 'Folder graph'
-  const other = out !== session && (await ownSessionDir($)) ? ' · /graphify-box path session shows the session graph' : ''
-  return `${kind}: ${short(out)}${other}`
-}
 /** Which of the two builds made the graph in this graphify-out: a session graph is one a chat family listed. */
 async function graphKind($: EngineInterface, out: string): Promise<BuildKind> {
   const dir = out.replace(/\/graphify-out$/, '')
@@ -915,9 +903,10 @@ async function readWhole($: EngineInterface, path: string, size: number) {
 }
 
 /** + and −: kept for every chat. Never shorter than the smallest box. */
-async function resizeGraph($: EngineInterface, way: 1 | -1) {
+/** One step taller or shorter; 0 goes back to the default size. */
+async function resizeGraph($: EngineInterface, way: 1 | -1 | 0) {
   const own = graphHeight((await read($, graphAtom)).top.length)
-  const tall = Math.min(TALL_MOST - own, Math.max(GRAPH_H - own, (await read($, graphTallAtom)) + way * TALL_STEP))
+  const tall = way ? Math.min(TALL_MOST - own, Math.max(GRAPH_H - own, (await read($, graphTallAtom)) + way * TALL_STEP)) : 0
   await update($, graphTallAtom, () => tall)
   try {
     await $.store.set('graphTall', tall)
@@ -1720,6 +1709,11 @@ export const register: Register = on => {
     return { element: e.element }
   })
 
+  on('ui.press', { plugin: 'live-inventory', element: 'graph-reset' }, async ($, e) => {
+    await resizeGraph($, 0)
+    return { element: e.element }
+  })
+
   for (const kind of ['folder', 'session'] as const) {
     on('ui.press', { plugin: 'live-inventory', element: `graph-${kind}` }, async ($, e) => {
       // Its button reads "creating" while it builds. Not awaited: a press must not wait.
@@ -2188,7 +2182,6 @@ export const register: Register = on => {
       // Where the graph shown is, looked up once a draw: each look reads the disk.
       const family = graph.mtime && !graphDir ? await familyFolder($) : ''
       const out = graph.mtime ? await graphOut($, family) : ''
-      const sourceLine = await graphSource($, out, family)
       const build = await read($, buildAtom)
       const graphBody = [
         graph.tooBig ? (
@@ -2208,7 +2201,6 @@ export const register: Register = on => {
         ) : build.kind ? null : (
           empty('nog', graphDir ? `No graph in ${graphDir}/graphify-out yet.` : 'No graph for this folder yet. Run /graphify to build one.')
         ),
-        sourceLine ? <Text key="source" dimColor>{sourceLine}</Text> : null,
         asked ? <Text key="asked" dimColor>{`Graphify asked ${plural(asked, 'time')} in this chat`}</Text> : null,
       ]
 
@@ -2244,11 +2236,13 @@ export const register: Register = on => {
       if (build.note) graphBody.push(<Text key="build-note" dimColor>{build.note.length > most ? `${build.note.slice(0, most - 1)}…` : build.note}</Text>)
       const note = await read($, graphNoteAtom)
       if (note) graphBody.push(<Text key="open-note" color={CLAY}>{note}</Text>)
-      // + and − sit at the bottom right of the box, under everything else in it.
+      // +, ↺ and − sit at the bottom right of the box, under everything else in it.
       if (Svg && graph.mtime && !graph.tooBig && graph.layout === LAYOUT)
         graphBody.push(
           <Box key="size" flexDirection="row" justifyContent="flex-end" gap={1} width={width - 5} flexShrink={0}>
             {graphTall < TALL_MOST ? titleButton('graph-taller', '+') : null}
+            {/* Only when there is a size to go back from. */}
+            {graphTall !== Math.min(TALL_MOST, Math.max(GRAPH_H, ownTall)) ? titleButton('graph-reset', '↺') : null}
             {graphTall > GRAPH_H ? titleButton('graph-shorter', '−') : null}
           </Box>,
         )

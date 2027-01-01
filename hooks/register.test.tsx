@@ -134,6 +134,12 @@ async function titleRows(ui: Ui) {
   return (await ui.findAll({ type: 'Svg' })).filter(s => /^[A-Z].* box(, in use)?$/.test(String(s.props.alt)))
 }
 
+// Whether the graph box's title row, drawn in the app and text in the terminal, reads as given.
+async function headSays(ui: Ui & { find: (q: Record<string, unknown>) => Promise<unknown> }, surface: string, line: RegExp) {
+  if (surface === 'desktop') return (await titleRows(ui)).some(r => line.test(String(r.props.source)))
+  return Boolean(await ui.find({ text: line }))
+}
+
 async function marks(ui: Ui, surface: string, kind: 'done' | 'in progress' | 'waiting') {
   if (surface === 'desktop') return (await ui.findAll({ type: 'Svg' })).filter(s => s.props.alt === kind).length
   const glyph = kind === 'done' ? /^✓$/ : kind === 'in progress' ? /^●$/ : /^○$/
@@ -443,7 +449,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.settle()
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
     expect(await ui.find({ text: /could not draw/ }), 'no error').toBeUndefined()
-    expect(await ui.find({ text: /Folder graph: vault\/graphify-out/ }), 'names the graph').toBeDefined()
+    expect(await headSays(ui, surface, /Folder · \d+ nodes/), 'names the graph').toBe(true)
   })
 
   const tiny = JSON.stringify({ nodes: [{ id: 'a', label: 'a' }, { id: 'b', label: 'b' }], links: [{ source: 'a', target: 'b' }] })
@@ -629,8 +635,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface, isInteractive: true } as never)
       await clock.settle()
       const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
-      const line = c.found ? /Session graph \(shared\): \/Users\/other\/fam/ : /Folder graph: vault\/graphify-out/
-      expect(await ui.find({ text: line }), 'the footer names the graph').toBeDefined()
+      expect(await ui.find({ text: /graph( \(shared\))?: / }), 'no line saying where the graph is').toBeUndefined()
       expect(await ui.find({ key: 'graph-session' }), 'no build button while a graph shows').toBeUndefined()
       const counted = new RegExp(`${c.found ? 'Session' : 'Folder'} · \\d`)
       if (surface === 'desktop') expect((await titleRows(ui)).some(r => counted.test(String(r.props.source))), 'the header says which graph').toBe(true)
@@ -660,7 +665,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await $.session.start({ source, cwd: '/Users/test/vault', surface, isInteractive: true } as never)
       await clock.settle()
       const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
-      expect(await ui.find({ text: /Folder graph: vault\/graphify-out/ })).toBeDefined()
+      expect(await headSays(ui, surface, /Folder · 2 nodes/)).toBe(true)
     })
   }
 
@@ -1368,6 +1373,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await clock.settle()
       expect(await tall(), 'and back').toBe(was)
       expect(await dot(), 'dots back').toBe(wasDot)
+      expect(await ui.find({ key: 'graph-reset' }), 'nothing to reset').toBeUndefined()
+      await ui.press({ key: 'graph-taller' })
+      await ui.press({ key: 'graph-taller' })
+      await clock.settle()
+      await ui.press({ key: 'graph-reset' })
+      await clock.settle()
+      expect(await tall(), 'reset to the default').toBe(was)
     } else {
       expect(await ui.find({ text: /register \(2 links\)/ }), 'listed').toBeDefined()
     }
@@ -1486,7 +1498,7 @@ test('every other circle is drawn the same way as the logo', () => {
     expect(spin(key, plain, 2234).source, `${key} left alone by a redraw`).toBe(first.source)
   }
   const changed = spin('connector', connectorTile(undefined, 'Notion', 3, true), 2400 + 600)
-  expect(changed.source, 'a new count carries on from the point reached').toContain('begin="-1.450s"')
+  expect(changed.source, 'a new count carries on from the point reached').toContain('begin="-0.200s"')
   expect(spin('box', sectionIcon('agents', false), 3000).isInteractive, 'at rest, a plain picture').toBe(false)
 })
 
@@ -1575,7 +1587,7 @@ test('a build that left files out says so, quietly and cut to fit', { timeoutMs:
   const note = `missed 40 files: ${Array.from({ length: 40 }, (_, i) => `file${i}.md`).join(', ')}`
   files[STATUS] = JSON.stringify({ v: 1, state: 'done', note, updatedAt: 0 })
   await tick(2)
-  const shown = await ui.find({ text: /^missed 40 files: file0\.md/ })
+  const shown = await ui.find({ type: 'Text', text: /^missed 40 files: file0\.md/ })
   expect(shown, 'said, count first').toBeDefined()
   expect(shown!.text.length, 'cut short').toBeLessThan(note.length)
   expect(shown!.props.dimColor, 'quiet').toBe(true)
@@ -1628,7 +1640,7 @@ test("a grandparent's session graph is found, in any project folder", { timeoutM
     '~/.claude/projects': '',
     '~/.claude/projects/other/parent.jsonl': cameFrom('parent', 'grand') + cameFrom('parent', 'sid'),
   })
-  expect(await ui.find({ text: /Session graph \(shared\): \/Users\/other\/fam/ })).toBeDefined()
+  expect((await titleRows(ui)).some(r => /Session · 3 nodes/.test(String(r.props.source))), 'the family graph shows').toBe(true)
   expect(await ui.find({ key: 'graph-session' }), 'already built').toBeUndefined()
 })
 
@@ -1642,8 +1654,7 @@ test("another family's session graph beside the folder does not count", { timeou
   files[FOLDER] = graphOf(2)
   await tick(2)
   expect(await ui.find({ key: 'graph-session' }), 'a graph shows: nothing to build').toBeUndefined()
-  expect(await ui.find({ text: /Folder graph: vault\/graphify-out/ })).toBeDefined()
-  expect(await ui.find({ text: /path session shows the session graph/ })).toBeUndefined()
+  expect(await headSays(ui, 'desktop', /Folder · 2 nodes/)).toBe(true)
 })
 
 test('a broken family list is logged once, however often it is looked at', { timeoutMs: 30000 }, async ($, on) => {
@@ -1677,9 +1688,10 @@ test('a toast says when a graph is too big to draw, once', { timeoutMs: 30000 },
   expect(said).toEqual(['Live Inventory: graph not drawn: vault/graphify-out is 30 MB, over the 24 MB limit'])
 })
 
-test('the border round a box in use laps in 1.55 s; its rings stay quick', () => {
+test('the light round a box in use laps in 1.55 s, slower round a small one; its rings stay quick', () => {
   expect(LAP_MS).toBe(1550)
-  expect(connectorTile(undefined, 'Notion', 2, true)).toContain('dur="1.55s"')
+  expect(titleStrip('graph', 'Graphify', '', 270, true)).toContain('dur="1.55s"')
+  expect(connectorTile(undefined, 'Notion', 2, true)).toContain('dur="2.8s"')
   expect(sectionIcon('agents', true)).toContain('dur="0.7s"')
 })
 
@@ -1707,7 +1719,7 @@ test("the chat's own record is found after it moved to another folder", { timeou
     '~/.claude/projects': '',
     '~/.claude/projects/other/sid.jsonl': `${two}\n${cameFrom('sid', 'parent')}`,
   })
-  expect(await ui.find({ text: /Session graph \(shared\): \/Users\/other\/fam/ })).toBeDefined()
+  expect((await titleRows(ui)).some(r => /Session · 3 nodes/.test(String(r.props.source))), 'the family graph shows').toBe(true)
 })
 
 test('every web script and stylesheet in a head is found, and anything else from the web is refused', () => {
@@ -1786,7 +1798,7 @@ test('a chat with no transcript yet does not search every project folder on ever
   // Its own place is still looked at every time.
   files[HERE] = cameFrom('sid', 'parent')
   await tick(2)
-  expect(await ui.find({ text: /Session graph \(shared\): \/Users\/other\/fam/ })).toBeDefined()
+  expect((await titleRows(ui)).some(r => /Session · \d+ nodes/.test(String(r.props.source))), 'the family graph shows').toBe(true)
 })
 
 test("an ancestor's transcript beside this chat's is found without listing the project folders", { timeoutMs: 30000 }, async ($, on) => {
@@ -1799,7 +1811,7 @@ test("an ancestor's transcript beside this chat's is found without listing the p
     [HERE]: cameFrom('sid', 'parent'),
     '~/.claude/projects/-Users-test-vault/parent.jsonl': cameFrom('parent', 'grand'),
   })
-  expect(await ui.find({ text: /Session graph \(shared\): \/Users\/other\/fam/ })).toBeDefined()
+  expect((await titleRows(ui)).some(r => /Session · 3 nodes/.test(String(r.props.source))), 'the family graph shows').toBe(true)
   expect(listed.n).toBe(0)
 })
 
@@ -1821,7 +1833,7 @@ test('a tick and a draw each look the family graph up once', { timeoutMs: 30000 
   before = looked.n
   await ui.press({ key: 'sec-files' })
   await clock.settle()
-  expect(await ui.find({ text: /Folder graph/ })).toBeDefined()
+  expect(await headSays(ui, 'desktop', /Folder · 2 nodes/)).toBe(true)
   expect(looked.n - before, 'the folder once, the kind of graph once').toBe(2)
 })
 
