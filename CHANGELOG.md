@@ -2,6 +2,17 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.31.0] - 2027-01-01
+### Changed
+- The pet, rings, box lights, the agents' lines and the to-do spinner move by the mod's own timer: the app plays no animation inside a mod's picture, so each one is now a still picture drawn again up to five times a second. The timer waits for the pet's next frame when nothing else moves, and stops when the pane is closed.
+- The lights on the graph's links stand still, so the names on hover keep working.
+- The dashes on a working agent's line travel slower, so their direction can be seen at five pictures a second.
+- A draw with a large graph takes about as long as one without: the graph is no longer read back for every redraw.
+
+### Fixed
+- A control character in the name of a step, plan, agent, connector, chat or graph node no longer blanks the pane.
+- A step or plan name of more than 12 lines is cut short. A very long one used to blank the pane.
+
 ## [0.30.13] - 2027-01-01
 ### Fixed
 - The pet, rings, box lights, to-do spinner and graph lights stood still: the app pauses every animation in a mod's frame while it rests, and a drawing redrawn then showed one new picture and stopped. The drawings now say to keep running.

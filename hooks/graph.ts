@@ -1,7 +1,6 @@
 // The Graphify box: the folder's own knowledge graph (graphify-out/graph.json), drawn small. No engine calls.
 import type { GraphView } from '../types'
-import { esc, AWAKE, phased } from './art'
-import { dashes, looping } from './motion'
+import { esc } from './art'
 
 export const NO_GRAPH: GraphView = { nodes: 0, links: 0, top: [], edges: [], mtime: 0 }
 /** A bigger graph file is not drawn. Above 4 MB it is read in pieces, the engine's limit for one read. */
@@ -440,7 +439,7 @@ function titlesFor(view: GraphView, spots: Spot[], w: number, h: number, twice =
   return placed
 }
 
-let last: { key: string; svg: string } | null = null
+let last: { view: GraphView; size: string; key: string; svg: string } | null = null
 
 /**
  * Places the titles. Where one can only sit above or below another community, just those two are eased apart and it is
@@ -477,7 +476,7 @@ function clearTitles(view: GraphView, spots: Spot[], w: number, h: number): Titl
 
 /**
  * Links as trails: a link that starts where the last one ended adds only its step, so thousands fit in one Svg.
- * With `oneWay` each is walked from source to target, the way the lights travel; without, either way, for longer trails.
+ * With `oneWay` each is walked from source to target, the way the lights are set out; without, either way, for longer trails.
  */
 function trails(spots: Spot[], edges: Array<[number, number]>, oneWay: boolean): string {
   const ends = new Map<number, number[]>()
@@ -543,16 +542,19 @@ function clearOnly(view: GraphView, spots: Spot[], titles: Title[]): Title[] {
 /** `zoom` sizes the dots: the spread already follows the width and height. */
 export function graphSvg(view: GraphView, width: number, height = graphHeight(view.top.length), zoom = 1): string {
   // The pane is drawn often and the graph seldom changes, so the last drawing is kept.
-  const key = JSON.stringify([width, height, zoom, view])
-  if (last?.key !== key) {
+  const size = `${width} ${height} ${zoom}`
+  if (last?.view === view && last.size === size) return last.svg
+  const key = JSON.stringify([size, view])
+  if (last?.key === key) last = { ...last, view }
+  else {
     let edges = view.edges
     let svg = drawGraph(view, width, height, zoom)
     // Dots and links alone can be more than one picture holds: then a quarter of the links go, until it fits.
-    while (phased(svg, 0).length > SVG_MOST - SVG_SPARE && edges.length) {
+    while (svg.length > SVG_MOST - SVG_SPARE && edges.length) {
       edges = edges.filter((_, i) => i % 4 !== 3)
       svg = drawGraph({ ...view, edges }, width, height, zoom)
     }
-    last = { key, svg }
+    last = { view, size, key, svg }
   }
   return last.svg
 }
@@ -634,18 +636,17 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
   const drawn = [...paths.values()].sort((a, b) => Number(a.own) - Number(b.own)).map(o => ({ ...o, d: trails(grid, o.edges, oneWay) }))
   // Only links between communities carry a light; a link inside one is a still line.
   const long = drawn.reduce((sum, p) => sum + (p.own ? 0 : p.d.length), 0)
-  // The lights repeat every path, so a large graph does without the wide soft one, and a very large one without both.
+  // The lights stand still: this picture is a frame, for its hover names, and a redraw would load it afresh under the pointer.
+  // They repeat every path, so a large graph does without the wide soft one, and a very large one without both.
   const halo = long < 16000
   const lit = long < 36000
   // The more links there are, the finer and fainter each is, so they stay readable.
   const fine = view.edges.length > 700 ? 0.7 : 1
-  const moving = lit && drawn.some(p => !p.own) ? dashes('li-lights', GLOW / q) : ''
-  const lines = moving + drawn
+  const lines = drawn
     .map(({ stroke, own, d }) => {
-      // Over each link between communities, a soft light that travels from its source to its target: a wide faint dash under a fine one.
-      // Both move one whole gap a turn, so the loop has no seam.
+      // Over each link between communities, soft lights from its source to its target: a wide faint dash under a fine one.
       const light = (wide: number, seen: number) =>
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}" ${looping('li-lights', 0.4)}/>`
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"/>`
       return (
         `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${((own ? 1.1 : 0.8) * fine) / q}" stroke-opacity="${(own ? 0.65 : 0.28) * fine}"/>` +
         (halo && !own ? light(4, 0.14) : '') +
@@ -697,8 +698,7 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
   const style = '<style>svg::selection,svg ::selection{background:rgba(140,140,140,.35)}.n circle{stroke-opacity:0;stroke-width:2}.n text,.t{opacity:0;pointer-events:none}.n:hover circle{stroke-opacity:1}.n:hover text{opacity:1}.hl{opacity:0;pointer-events:none}.n:hover .hl{opacity:1}svg:has(.n:hover>.hl) .base{opacity:.12}.t{font:700 13.5px -apple-system,Segoe UI,Arial,sans-serif;text-anchor:middle;stroke:#1f1e1d;stroke-width:3px;paint-order:stroke}</style>'
   // Everything at rest is one group, so pointing at a node can fade it all behind that node's own links.
   const body = `<g class="base">${scaled(lines)}${n <= 600 ? dots : scaled(dots)}${names}</g>`
-  // The pane stamps each moving light with the time it has reached: that room is kept free.
-  const room = SVG_MOST - AWAKE.length - (phased(body, 0).length - body.length)
+  const room = SVG_MOST
   let rules = ''
   let titled = ''
   if (n > 300)

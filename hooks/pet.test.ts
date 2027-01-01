@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { CLAWD } from './pet-clawd'
-import { POSES, isTestCommand, kindOf, petPose, petPose2Svg, poseExpires } from './pet'
+import { POSES, isTestCommand, kindOf, petFrameSvg, petPose, petStep, poseExpires, type Pose } from './pet'
 
 test('every one of the pet\'s animations is there, and only the pet', () => {
   expect(Object.keys(CLAWD.animations).sort()).toEqual(
@@ -9,17 +9,28 @@ test('every one of the pet\'s animations is there, and only the pet', () => {
   expect(Object.keys(CLAWD).sort()).toEqual(['animations', 'h', 'palette', 'w'])
 })
 
-test('each pose draws, animates its frames and fits the picture limit', () => {
+test('each pose draws, moves from frame to frame and fits the picture limit', () => {
+  const at = (p: Pose, ms: number) => petFrameSvg(p, petStep(p, ms), 75, 80, 4.5)
   for (const p of POSES) {
-    const svg = petPose2Svg(p, 75, 80, 4.5)
-    expect(svg, p).toMatch(/@keyframes li-[\w-]+\{[^<]*visibility:/)
-    expect(svg, `${p} has no SVG timing`).not.toContain('<animate')
-    expect(svg.length, p).toBeLessThan(120_000)
-    expect(petPose2Svg(p, 75, 80, 4.5), `${p} is the same every time`).toBe(svg)
+    const seen = new Set(Array.from({ length: 40 }, (_, i) => at(p, i * 200)))
+    expect(seen.size, `${p} shows several frames`).toBeGreaterThan(2)
+    for (const svg of seen) {
+      expect(svg, `${p} leaves nothing for the app to play`).not.toMatch(/animation:|<animate|@keyframes|<style/)
+      expect(svg.length, p).toBeLessThan(120_000)
+    }
+    expect(at(p, 1000), `${p} is the same every time`).toBe(at(p, 1000))
   }
-  // Once poses stop on their last frame; loops run on.
-  expect(petPose2Svg('hop', 75, 80, 4.5)).toContain('step-end 1 forwards')
-  expect(petPose2Svg('idle', 75, 80, 4.5)).toContain('step-end infinite')
+})
+
+test('a once pose stops on its last frame, and a loop runs on at its own speed', () => {
+  const hop = CLAWD.animations.hop!.frames
+  const length = hop.reduce((t, f) => t + f.ms, 0)
+  expect(petStep('hop', 0)).toMatchObject({ frame: 0, left: hop[0]!.ms })
+  expect(petStep('hop', hop[0]!.ms)).toMatchObject({ frame: 1, left: hop[1]!.ms })
+  expect(petStep('hop', length * 5), 'held, with nothing more to come').toMatchObject({ frame: hop.length - 1, left: null })
+  const sleep = CLAWD.animations.sleep!.frames
+  const round = sleep.reduce((t, f) => t + f.ms, 0)
+  expect(petStep('sleep', round + 10), 'round again').toMatchObject({ frame: 0, left: sleep[0]!.ms - 10 })
 })
 
 test('the pose follows what Claude is doing, as glowup does', () => {

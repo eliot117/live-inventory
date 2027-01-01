@@ -1,6 +1,5 @@
-// The pixel pet on the Claude card: glowup's Clawd (hooks/pet-clawd.ts) drawn as one SVG per pose.
-// Every frame of a pose sits in the picture once and CSS switches which one shows, so the markup of a
-// pose never changes between redraws and the animation runs on without restarting (the locked method).
+// The pixel pet on the Claude card: glowup's Clawd (hooks/pet-clawd.ts) drawn one frame at a time.
+// `petStep` says which frame a pose shows after so many ms, and the pane draws that one as a still picture.
 // The pose rules follow glowup's petPose (MIT, see pet-clawd.ts), fed from what this mod already sees.
 // Pure: no `$`, no module state.
 import { CLAWD, type PetAnim, type PetSheet } from './pet-clawd'
@@ -137,62 +136,46 @@ function framePaths(px: string[], palette: Record<string, string>): string {
 
 const ft = (n: number) => String(Math.round(n * 10000) / 10000)
 
-/**
- * The pet in one pose, as SVG content (no <svg> wrapper) placed with its feet on `ground` and centred
- * on `cx`, `scale` screen units per pixel across and `tall` down. A looping pose repeats forever; a once
- * pose holds its last frame.
- */
-export function petPose2Svg(pose: Pose, cx: number, ground: number, scale: number, sheet: PetSheet = CLAWD, tall: number = scale): string {
-  const { steps, loop } = timeline(sheet, pose)
-  const total = steps.reduce((t, s) => t + s.ms, 0)
-  // Each distinct frame at each spot is drawn once; it shows during every step that uses it.
-  const groups = new Map<string, { anim: string; frame: number; x: number; spans: [number, number][] }>()
-  let at = 0
-  for (const s of steps) {
-    const key = `${s.anim}:${s.frame}:${s.x}`
-    const g = groups.get(key) ?? { anim: s.anim, frame: s.frame, x: s.x, spans: [] }
-    const last = g.spans[g.spans.length - 1]
-    if (last && last[1] === at) last[1] = at + s.ms
-    else g.spans.push([at, at + s.ms])
-    groups.set(key, g)
-    at += s.ms
+// A pose's timeline never changes, and the pane asks for it at every draw.
+const timelines = new Map<Pose, { steps: Step[]; loop: boolean; total: number }>()
+function timelineOf(pose: Pose) {
+  let kept = timelines.get(pose)
+  if (!kept) {
+    const line = timeline(CLAWD, pose)
+    kept = { ...line, total: line.steps.reduce((t, s) => t + s.ms, 0) }
+    timelines.set(pose, kept)
   }
+  return kept
+}
+
+/**
+ * The frame a pose shows once it has been held for `held` ms, and how long that frame still lasts.
+ * A looping pose starts over for ever; a once pose keeps its last frame, and then nothing more is to come (null).
+ */
+export function petStep(pose: Pose, held: number): Step & { left: number | null } {
+  const { steps, loop, total } = timelineOf(pose)
+  const last = steps[steps.length - 1]!
+  if (!loop && held >= total - last.ms) return { ...last, left: null }
+  let at = loop ? held % total : held
+  for (const s of steps) {
+    if (at < s.ms) return { ...s, left: s.ms - at }
+    at -= s.ms
+  }
+  return { ...last, left: 1 }
+}
+
+/**
+ * One frame of a pose, as SVG content (no <svg> wrapper) placed with its feet on `ground` and centred
+ * on `cx`, `scale` screen units per pixel across and `tall` down.
+ */
+export function petFrameSvg(pose: Pose, step: Pick<Step, 'anim' | 'frame' | 'x'>, cx: number, ground: number, scale: number, sheet: PetSheet = CLAWD, tall: number = scale): string {
   // Standing poses sit dead centre on cx. Walking poses pace 0..WALK_PX, so their box is
   // widened by WALK_PX and centred, which keeps the pace swinging evenly around cx.
-  const walks = steps.some(s => s.x !== 0)
+  const walks = pose === 'walk' || pose === 'pant-walk'
   const left = cx - ((sheet.w + (walks ? WALK_PX : 0)) * scale) / 2
   const top = ground - sheet.h * tall
-  const steady: string[] = []
-  const body = [...groups.values()]
-    .map((g, i) => {
-      const values: string[] = []
-      const times: number[] = []
-      let shown = false
-      const flip = (t: number, v: boolean) => {
-        if (times.length && times[times.length - 1] === t / total) values[values.length - 1] = v ? 'visible' : 'hidden'
-        else { times.push(t / total); values.push(v ? 'visible' : 'hidden') }
-        shown = v
-      }
-      if (g.spans[0]![0] > 0) flip(0, false)
-      for (const [s, e] of g.spans) {
-        flip(s, true)
-        if (e < total) flip(e, false)
-      }
-      const always = values.length === 1 && shown
-      let anim = ''
-      if (!always) {
-        // Each value holds until the next step (step-end), and the last one to the end.
-        const name = `li-${pose}-${i}`
-        const at = (v: string) => [...times.filter((_, n) => values[n] === v).map(x => `${ft(x * 100)}%`), ...(values[values.length - 1] === v ? ['100%'] : [])]
-        const steps = ['visible', 'hidden'].filter(v => at(v).length).map(v => `${at(v).join(',')}{visibility:${v}}`)
-        steady.push(`@keyframes ${name}{${steps.join('')}}`)
-        anim = ` style="animation:${name} ${ft(total / 1000)}s step-end ${loop ? 'infinite' : '1 forwards'}"`
-      }
-      const px = sheet.animations[g.anim]!.frames[g.frame]!.px
-      return `<g visibility="${g.spans[0]![0] === 0 ? 'visible' : 'hidden'}" transform="translate(${ft(left + g.x * scale)} ${ft(top)}) scale(${scale}${tall === scale ? '' : ` ${tall}`})"${anim}>${framePaths(px, sheet.palette)}</g>`
-    })
-    .join('')
-  return `<style>${steady.join('')}</style><g shape-rendering="crispEdges">${body}</g>`
+  const px = sheet.animations[step.anim]!.frames[step.frame]!.px
+  return `<g shape-rendering="crispEdges"><g transform="translate(${ft(left + step.x * scale)} ${ft(top)}) scale(${scale}${tall === scale ? '' : ` ${tall}`})">${framePaths(px, sheet.palette)}</g></g>`
 }
 
 /** Every pose the pet has, for tests and previews. */

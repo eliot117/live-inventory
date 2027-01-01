@@ -8,9 +8,10 @@ import type { GraphView } from '../types'
 import { NO_HOOKS, withHookRuns, type Configured } from './hookruns'
 import { MAX_AGENTS, NO_TEAM, closeMissing, sessionOf, statusOf as agentStatus, treeHeight, treeOf, treeSvg, withAgent, withModels, withSession, withStatus } from './agents'
 import { GRAPH_H, graphHeight, LAYOUT, MAX_GRAPH_BYTES, MOST_LINKS, MOST_NODES, NO_GRAPH, READ_BYTES, graphSvg, readGraph } from './graph'
-import { AMBER, CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, phased, awake, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, turning, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
+import { AMBER, CLAY, SECTION_COLOR, SECTION_GLYPH, KIND_COLOR, KIND_GLYPH, CARD_PARTS, CARD_W, connectorTile, fileColor, fileIcon, kindIcon, liveCard, gridH, monogram, altText, fewLines, progressBar, sectionIcon, stepIcon, titleSvg, TITLE_H, enlarged, MARK_H, stepText, stepHeight, planTitle, titleStrip, stripFits, arrowInset, wideFold, stripReach, COL_PX, STRIP_H, LAP_MS } from './art'
 import type { Chip, SectionId } from './art'
-import { NEEDS_YOU, isTestCommand, kindOf, petPose, poseExpires, type PetInput } from './pet'
+import { NEEDS_YOU, isTestCommand, kindOf, petPose, petStep, poseExpires, type PetInput, type Pose } from './pet'
+import { TICK_MS, moves, stillAt, ticker } from './motion'
 import { CONNECTOR_NAMES, connectorName as nameOf, splitTool } from './connectors'
 import { LOGOS as MAIN_LOGOS } from './logos'
 import { EXTRA_LOGOS } from './logos-extra'
@@ -466,6 +467,18 @@ async function setPet($: EngineInterface, change: (cur: PetState) => PetState) {
   }
 }
 
+// What the last full draw found out about the graph. Reading a large one back from the state takes longer than
+// all the rest of a draw, so a draw that only moves something on uses it again, for as long as the 3-second poll would.
+let looked: { at: number; about: string; graph: GraphView; kind: BuildKind | '' } | undefined
+const LOOK_MS = 3000
+
+/** Every change of the graph goes through here, so that no draw shows the one before. */
+async function setGraph($: EngineInterface, view: GraphView) {
+  await update($, graphAtom, () => view)
+  looked = undefined
+  $.ui.invalidate('ui.render')
+}
+
 async function setTeam($: EngineInterface, change: (cur: Team) => Team) {
   try {
     await update($, teamAtom, change)
@@ -693,7 +706,7 @@ async function chooseGraph($: EngineInterface, typed: string): Promise<string> {
   const dir = typed === 'clear' ? '' : typed === 'session' && family ? family : await fullFolder($, typed === 'session' ? 'graphify-session' : typed)
   // Kept with the conversation: a resume brings it back, and no other chat sees it.
   await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
-  await update($, graphAtom, () => NO_GRAPH)
+  await setGraph($, NO_GRAPH)
   await update($, graphNoteAtom, () => '')
   await readGraphFile($)
   $.ui.invalidate('ui.render')
@@ -781,7 +794,7 @@ async function showBuilt($: EngineInterface, kind: BuildKind, built = '') {
   const chosen = kind === 'session' ? folder !== family : Boolean(family)
   const dir = chosen ? folder : ''
   await update($, graphDirAtom, () => dir, { lasts: 'transcript' })
-  await update($, graphAtom, () => NO_GRAPH)
+  await setGraph($, NO_GRAPH)
   builtNow = { kind, out: await graphOut($) }
 }
 
@@ -974,7 +987,7 @@ async function readGraphFile($: EngineInterface) {
     const path = `${out}/graph.json`
     if (!(await $.fs.exists(path))) {
       shownGraph ??= ''
-      if ((await read($, graphAtom)).mtime) await update($, graphAtom, () => NO_GRAPH)
+      if ((await read($, graphAtom)).mtime) await setGraph($, NO_GRAPH)
       return
     }
     const stat = await $.fs.stat(path)
@@ -986,7 +999,7 @@ async function readGraphFile($: EngineInterface) {
     }
     if (stat.size > MAX_GRAPH_BYTES) {
       const big = { ...NO_GRAPH, mtime: stat.mtimeMs, tooBig: true }
-      await update($, graphAtom, () => big)
+      await setGraph($, big)
       await announce($, out, big, stat.size)
       return
     }
@@ -997,7 +1010,7 @@ async function readGraphFile($: EngineInterface) {
       const view = readGraph(await readWhole($, path, stat.size), stat.mtimeMs, await communityNames($, out))
       // A half-written or broken file keeps the last good picture.
       if (view) {
-        await update($, graphAtom, () => view)
+        await setGraph($, view)
         await announce($, out, view, stat.size)
       }
     } finally {
@@ -1486,8 +1499,17 @@ async function moveFiles($: EngineInterface, by: number) {
 // Every key a connector can carry, so each press has its own handler.
 const KNOWN_KEYS = [...new Set([...Object.keys(LOGOS), ...[...CONNECTOR_NAMES, ...Object.values(GWS), ...Object.values(CLI_NAME), 'Google Workspace'].map(slug)])]
 
+let motion = ticker()
+/** A pane that was out of sight missed its redraw, which ends the movement: an open one gets going again. */
+async function wake($: EngineInterface) {
+  if (motion.stalled(await $.clock.now()) && (await $.ui.panes()).some(pane => pane.id === PANE)) $.ui.invalidate('ui.render')
+}
+
 export const register: Register = on => {
-  const spin = turning()
+  motion = ticker()
+  // Since when the pet has held its pose.
+  let held: { pose: Pose; at: number } | undefined
+  looked = undefined
   // Boxes whose title strip is lit: when each lit up, and when it goes out once its use is over.
   const laps = new Map<SectionId, { since: number; until?: number }>()
   on('session.start', async ($, e, next) => {
@@ -1497,6 +1519,7 @@ export const register: Register = on => {
     graphBox = undefined
     // What was read for another chat, or already said in one, is forgotten.
     shownGraph = undefined
+    looked = undefined
     builtNow = null
     saidCut = ''
     sessionMapCache = null
@@ -1524,6 +1547,7 @@ export const register: Register = on => {
         // Live: a graph rebuilt outside this chat shows up too. Only a changed file is read.
         if (!off) void readGraphFile($)
         if (!off) void finishBuild($).catch(err => logError($, 'build', err))
+        if (!off) void wake($).catch(err => logError($, 'motion', err))
       })
     void seed($)
       .then(() => readPlan($))
@@ -1739,6 +1763,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const draw = async () => {
+      const onTick = motion.drawn()
       const els = $.ui.resolve(e)
       const { Box, Text, Button } = els
       const width = Math.max(20, e.props.bodyColumns)
@@ -1757,13 +1782,19 @@ export const register: Register = on => {
       const live = await read($, liveAtom)
       const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined
       const clockNow = await $.clock.now()
+      // A drawing as it stands now. One with something moving in it has the pane drawn again a moment later.
+      let wait = Infinity
+      const still = (svg: string) => {
+        if (moves(svg)) wait = TICK_MS
+        return stillAt(svg, clockNow)
+      }
       const isLive = (id: SectionId) => live.running.some(r => r.section === id)
       const liveKey = (key: string) => live.running.some(r => r.key === key)
       // A drawn icon in the app, a coloured glyph in the terminal.
       const icon = (key: string, source: () => string, alt: string, glyph: string, color: string, size: number) =>
         Svg ? (
           <Box key={`i:${key}`} flexShrink={0}>
-            <Svg {...spin(key, source(), clockNow)} alt={alt} width={size} height={size} />
+            <Svg source={still(source())} alt={altText(alt)} width={size} height={size} />
           </Box>
         ) : (
           <Box key={`i:${key}`} flexShrink={0} width={2}>
@@ -1813,11 +1844,10 @@ export const register: Register = on => {
         )
         // Beside a button the drawn row must still hold the whole count; 82 is its icon, gaps and arrow room.
         if (Svg && stripFits(title, stripW) && (!extra || stripW >= 82 + (title.length + right.length) * 8.5)) {
-          const strip = spin(`strip:${key}`, titleStrip(key, title, right, stripW, isLit), clockNow)
+          const strip = still(titleStrip(key, title, right, stripW, isLit))
           return (
             <Box key="h" position="relative" flexDirection="row" alignItems="center" width={cols}>
-              {/* Always a frame, so lighting up does not swap one kind of picture for another. */}
-              <Svg source={strip.source} isInteractive alt={`${title} box${isLit ? ', in use' : ''}`} width={stripW + stripReach(stripW, key)} height={STRIP_H} />
+              <Svg source={strip} alt={`${title} box${isLit ? ', in use' : ''}`} width={stripW + stripReach(stripW, key)} height={STRIP_H} />
               {fold ? (
                 <Box position="absolute" top={0} bottom={0} right={arrowInset(key, title, right, stripW) / COL_PX} flexDirection="column" justifyContent="center">
                   {fold}
@@ -1886,19 +1916,19 @@ export const register: Register = on => {
         const said = now && st.active ? st.active : st.text
         // In the app the text is a drawing, so it is wrapped here to the width the bar has, less the mark.
         const textPx = barWidth - 24
-        const lines = wrapLines(said, Svg ? Math.floor(textPx / (now ? 8.3 : 7.8)) : textCols)
+        const lines = Svg ? fewLines(wrapLines(said, Math.floor(textPx / (now ? 8.3 : 7.8)))) : wrapLines(said, textCols)
         const mark = done ? '✓' : now ? '●' : '○'
         return (
           <Box key={`todo:${i}`} flexDirection="row" width={Svg ? undefined : todoInner} marginTop={Svg && i > 0 ? 0.5 : 0} flexShrink={0}>
             <Box width={3} flexShrink={0} alignItems="flex-start">
               {Svg ? (
-                <Svg source={awake(enlarged(stepIcon(st.status)))} isInteractive={now} alt={done ? 'done' : now ? 'in progress' : 'waiting'} width={16} height={MARK_H} />
+                <Svg source={still(enlarged(stepIcon(st.status)))} alt={done ? 'done' : now ? 'in progress' : 'waiting'} width={16} height={MARK_H} />
               ) : (
                 <Text color={done ? GOOD : now ? ACCENT : undefined} dimColor={!done && !now}>{mark}</Text>
               )}
             </Box>
             {Svg ? (
-              <Svg source={stepText(lines, st.status, textPx)} alt={said} width={textPx} height={stepHeight(lines.length)} />
+              <Svg source={stepText(lines, st.status, textPx)} alt={altText(said)} width={textPx} height={stepHeight(lines.length)} />
             ) : (
               <Box flexDirection="column" width={textCols} flexShrink={0}>
                 {lines.map((line, j) => (
@@ -1914,17 +1944,17 @@ export const register: Register = on => {
       const doneCount = plan.steps.filter(st => st.status === 'completed').length
       // From the indented contents to where the title row's count ends.
       const barWidth = Math.floor((todoCols - 4) * COL_PX) - 15
-      const titleLines = plan.title ? wrapLines(plan.title, Svg ? Math.floor(barWidth / 8.3) : todoInner) : []
+      const titleLines = !plan.title ? [] : Svg ? fewLines(wrapLines(plan.title, Math.floor(barWidth / 8.3))) : wrapLines(plan.title, todoInner)
       const todoBody = plan.steps.length
         ? [
             ...(Svg
               ? titleLines.length
-                ? [<Svg key="pt" source={planTitle(titleLines, barWidth)} alt={plan.title!} width={barWidth} height={stepHeight(titleLines.length)} />]
+                ? [<Svg key="pt" source={planTitle(titleLines, barWidth)} alt={altText(plan.title!)} width={barWidth} height={stepHeight(titleLines.length)} />]
                 : []
               : titleLines.map((line, j) => <Text key={`pt${j}`} bold wrap="truncate-end">{line}</Text>)),
             Svg ? (
               <Box key="bar" marginTop={1} marginBottom={1} flexShrink={0}>
-                <Svg source={phased(progressBar(doneCount, plan.steps.length, barWidth), clockNow)} alt={`${doneCount} of ${plan.steps.length} steps done`} width={barWidth} height={MARK_H} />
+                <Svg source={progressBar(doneCount, plan.steps.length, barWidth)} alt={`${doneCount} of ${plan.steps.length} steps done`} width={barWidth} height={MARK_H} />
               </Box>
             ) : null,
             ...plan.steps.map(todoRow),
@@ -2007,7 +2037,7 @@ export const register: Register = on => {
             <Box flexDirection="row" width={inner}>
               {r.map(c => (
                 <Box key={`t:${c.key}`} flexDirection="column" alignItems="center" width={tileCols} flexShrink={0}>
-                  <Svg {...spin(`tile:${c.key}`, connectorTile(LOGOS[c.key]?.svg, c.name, c.count, liveKey(c.key)), clockNow)} alt={`${c.name}, ${plural(c.count, 'call')}`} width={44} height={42} />
+                  <Svg source={still(connectorTile(LOGOS[c.key]?.svg, c.name, c.count, liveKey(c.key)))} alt={altText(`${c.name}, ${plural(c.count, 'call')}`)} width={44} height={42} />
                   <Button key={`c:${c.key}`} plain dimColor={open !== c.key} onPress={() => undefined}>
                     {c.name}
                   </Button>
@@ -2133,10 +2163,10 @@ export const register: Register = on => {
         empty('noa', 'No agents or nested sessions yet')
       ) : Svg ? (
         <Box key="tree" flexDirection="column" width={inner}>
-          <Svg {...spin('tree:0', treeSvg(tree, treePx, 0), clockNow)} alt="This chat" width={treePx} height={treeHeight(0)} />
+          <Svg source={still(treeSvg(tree, treePx, 0))} alt="This chat" width={treePx} height={treeHeight(0)} />
           {tree.map((r, i) => (
             <Box key={`ag:${i}`} flexDirection="row" alignItems="center" flexShrink={0}>
-              <Svg {...spin(`tree:${i + 1}`, treeSvg(tree, treePx, i + 1), clockNow)} alt={`${r.name}, ${r.note}`} width={treePx} height={treeHeight(0)} />
+              <Svg source={still(treeSvg(tree, treePx, i + 1))} alt={altText(`${r.name}, ${r.note}`)} width={treePx} height={treeHeight(0)} />
               {openButton(i)}
             </Box>
           ))}
@@ -2170,7 +2200,8 @@ export const register: Register = on => {
           )
         : empty('noh', 'No hooks have run yet')
 
-      const graph = await read($, graphAtom)
+      const lately = onTick && looked && clockNow - looked.at < LOOK_MS ? looked : undefined
+      const graph: GraphView = lately ? lately.graph : await read($, graphAtom)
       const graphDir = await read($, graphDirAtom)
       const ownTall = graphHeight(graph.top.length)
       const graphTall = Math.min(TALL_MOST, Math.max(GRAPH_H, ownTall + (await read($, graphTallAtom))))
@@ -2179,9 +2210,15 @@ export const register: Register = on => {
       const graphPx = Math.min(inner * 7, Math.max(220, Math.round(Math.min(840, inner * 7) * zoom)))
       const showGraph = await read($, graphBoxAtom)
       const asked = list.connectors.find(c => c.name === 'Graphify')?.count ?? 0
-      // Where the graph shown is, looked up once a draw: each look reads the disk.
-      const family = graph.mtime && !graphDir ? await familyFolder($) : ''
-      const out = graph.mtime ? await graphOut($, family) : ''
+      // Which build made the graph shown, looked up once a draw: each look reads the disk.
+      const about = `${graph.mtime} ${graphDir}`
+      let shownKind = lately?.kind ?? ''
+      if (lately?.about !== about) {
+        const family = graph.mtime && !graphDir ? await familyFolder($) : ''
+        const out = graph.mtime ? await graphOut($, family) : ''
+        shownKind = graph.nodes ? await graphKind($, out) : ''
+        looked = { at: lately?.at ?? clockNow, about, graph, kind: shownKind }
+      }
       const build = await read($, buildAtom)
       const graphBody = [
         graph.tooBig ? (
@@ -2192,7 +2229,8 @@ export const register: Register = on => {
             // As wide as the box's inside, so the picture is centred between its borders. The app draws a
             // border a pixel wide, not a column, so the inside is two columns short of the box, not four.
             <Box key="graph" flexDirection="row" justifyContent="center" width={width - 2} marginLeft={-1} flexShrink={0}>
-              <Svg {...spin('graph', graphSvg(graph, graphPx, graphTall, Math.min(2.5, Math.sqrt(zoom))), clockNow, true)} isInteractive alt={`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`} width={graphPx} height={graphTall} />
+              {/* The one picture in a frame, which its hover names need. Nothing in it moves, so it is never loaded afresh. */}
+              <Svg source={graphSvg(graph, graphPx, graphTall, Math.min(2.5, Math.sqrt(zoom)))} isInteractive alt={altText(`Graph of ${graph.top.slice(0, 8).map(n => n.label).join(', ')}`)} width={graphPx} height={graphTall} />
             </Box>,
             ]
           ) : (
@@ -2212,7 +2250,6 @@ export const register: Register = on => {
       const kinds = build.kind ? [build.kind] : BUILD_KINDS.filter(kind => build.failed === kind || (!graph.mtime && !built.absent && !built[kind]))
       const labels = [...kinds.map(kind => (build.kind === kind ? 'creating' : capital(kind))), ...(last ? [last] : [])]
       const buttonCols = labels.reduce((sum, label) => sum + label.length + 5, 0)
-      const shownKind = graph.nodes ? await graphKind($, out) : ''
       let graphCount = shownKind ? `${capital(shownKind)} · ${graph.nodes} nodes · ${graph.links} links` : ''
       // The title row keeps its name and whole count beside the buttons, or they go on the row under it.
       const inTitle = Math.floor((width - 4 - buttonCols) * COL_PX) >= 82 + (8 + graphCount.length) * 8.5
@@ -2265,7 +2302,11 @@ export const register: Register = on => {
       const cardPx = Math.min(CARD_W + 40, textWidth * 8)
       // glowup's pixel pet acts out what is happening; its pose is worked out from the same state as the rest of the card.
       const pose = petPose(petInput(live, team, await read($, petAtom)), clockNow)
-      const drawn = liveCard({ working, chips, pose })
+      if (held?.pose !== pose) held = { pose, at: clockNow }
+      const poseMs = Math.max(0, clockNow - held.at)
+      const drawn = liveCard({ working, chips, pose, poseMs })
+      // Nothing but the pet moves most of the time, and it holds some frames for long: then the next draw can wait.
+      if (Svg) wait = Math.min(wait, Math.max(TICK_MS, petStep(pose, poseMs).left ?? Infinity))
       const chatName = await read($, titleAtom)
       // Both boxes sit in one stretched row, so they are always the same height.
       const card = (
@@ -2274,9 +2315,7 @@ export const register: Register = on => {
             (['spark', 'grid'] as const).map(part => (
               <Svg
                 key={part}
-                // The pet runs in a frame, where the desktop plays animation, and its markup stays the same
-                // for as long as its pose does, so a redraw does not restart it.
-                {...(part === 'spark' ? { source: awake(drawn.spark), isInteractive: true } : spin(`card:${part}`, drawn[part], clockNow))}
+                source={still(drawn[part])}
                 alt={{ spark: `Pixel pet: ${pose}`, grid: 'counts for each box' }[part]}
                 width={cardPx}
                 height={Math.round((cardPx * (part === 'grid' ? gridH(chips) : CARD_PARTS[part].h)) / CARD_W)}
@@ -2297,12 +2336,12 @@ export const register: Register = on => {
         </Box>
       )
 
-      return (
+      const pane = (
         <Box flexDirection="column" rowGap={1} width={width}>
           {chatName ? (
             <Box key="chat-name" flexDirection="row" justifyContent="center" width={width}>
               {Svg ? (
-                <Svg source={titleSvg(chatName, Math.min(560, width * 7))} alt={chatName} width={Math.min(560, width * 7)} height={TITLE_H} />
+                <Svg source={titleSvg(chatName, Math.min(560, width * 7))} alt={altText(chatName)} width={Math.min(560, width * 7)} height={TITLE_H} />
               ) : (
                 <Text bold color={ACCENT} wrap="truncate-end">{chatName}</Text>
               )}
@@ -2322,6 +2361,9 @@ export const register: Register = on => {
           {showGraph && section('graph', 'Graphify', graphCount, inTitle || !labels.length ? graphBody : [buttonRow, ...graphBody], width, inTitle && labels.length ? buttons : undefined, buttonCols)}
         </Box>
       )
+      // Asked for last, once everything that is drawn has said whether it moves.
+      if (wait < Infinity) motion.next(clockNow, Math.ceil(wait), (ms, fn) => $.clock.after(ms, fn), () => $.ui.invalidate('ui.render'))
+      return pane
     }
     try {
       return await draw()

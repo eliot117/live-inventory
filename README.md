@@ -27,9 +27,9 @@ The clip above is a short demo chat: Clawd yawns and eats popcorn while idle, th
   <img src="docs/media/pane-bottom.png" width="40%" alt="Agents, connectors, plugins, skills and commands">
 </p>
 
-An example of the Graphify box, from a project that has a `graphify-out/graph.json`:
+An example of the Graphify box, from a project that has a `graphify-out/graph.json` (recorded before 0.31.0; the lights on the links now stand still):
 
-<img src="docs/media/graphify.gif" width="600" alt="Example of the Graphify box: the project's knowledge graph with animated links">
+<img src="docs/media/graphify.gif" width="600" alt="Example of the Graphify box: the project's knowledge graph">
 
 ### The live card
 
@@ -138,7 +138,7 @@ claude plugin test .
 claude plugin validate .
 ```
 
-- **Mod code**: `hooks/register.tsx`, which pulls in `art.ts`, `pet.ts`, `connectors.ts`, `agents.ts`, `graph.ts` and `platform.ts`.
+- **Mod code**: `hooks/register.tsx`, which pulls in `art.ts`, `motion.ts` (everything that moves), `pet.ts`, `connectors.ts`, `agents.ts`, `graph.ts` and `platform.ts`.
 - **Connector logos**: built from `assets/src/*.svg` by `assets/build-logos.py` and `assets/build-extra-logos.py`. Don't hand-edit `hooks/logos*.ts`.
 - **Pet frames**: `hooks/pet-clawd.ts` is generated. Don't hand-edit it.
 - **Icon and social preview**: `assets/build-social.py` draws `.claude-plugin/icon.png` and `docs/media/social-preview.png` from the pet frames.

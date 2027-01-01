@@ -1,16 +1,60 @@
-// Everything that moves in a picture moves by CSS. The app draws some pictures in sandboxed frames,
-// where SVG's own <animate> does not always start, and then stays still; a CSS animation does start.
-// `phased` (art.ts) reads the `animation:` shorthand written here.
+// Everything that moves in the pane. The app plays no animation inside a mod's picture, by CSS or by SVG's own
+// timing, so every picture is a still one: a drawing marks what moves, `stillAt` puts each mark where it stands at
+// a given moment, and `ticker` has the pane drawn again while anything does move.
+// A mark is written between two @ signs. `esc` takes those out of every text, so no name can look like one.
 
-/** The named steps of an animation, for a <style> in the same picture. */
-export const keyframes = (name: string, steps: string) => `<style>@keyframes ${name}{${steps}}</style>`
+/** The pane is drawn again this often while something moves. */
+export const TICK_MS = 200
 
-/** The style attribute of an element that runs it over and over; `also` is set on the element too. */
-export const looping = (name: string, seconds: number, timing: 'linear' | 'step-end' = 'linear', also = '') =>
-  `style="${also}animation:${name} ${seconds}s ${timing} infinite"`
+/** The attribute of an element that goes round (cx, cy), one whole turn in this many seconds. */
+export const turns = (seconds: number, cx = 0, cy = 0) => `transform="rotate(@t${seconds}@ ${cx} ${cy})"`
 
-/** A stroke's dashes travelling along it: the offset runs from `from` to nothing. */
-export const dashes = (name: string, from: number) => keyframes(name, `from{stroke-dashoffset:${from}}to{stroke-dashoffset:0}`)
+/** The attribute of a dashed line whose dashes travel this far along it in this many seconds. */
+export const travels = (seconds: number, far: number) => `stroke-dashoffset="@d${seconds},${far}@"`
 
-/** Whole turns, about the element's own origin. */
-export const TURN = keyframes('li-turn', 'to{transform:rotate(360deg)}')
+/** Whether anything in the drawing moves. */
+export const moves = (svg: string) => svg.includes('@')
+
+/** The drawing as it stands at `now`. It follows from the clock alone, so a redraw carries on where the last one was. */
+export const stillAt = (svg: string, now: number) =>
+  svg.replace(/@([td])([\d.]+)(?:,([\d.]+))?@/g, (_, kind: string, seconds: string, far?: string) => {
+    const gone = (now % (Number(seconds) * 1000)) / (Number(seconds) * 1000)
+    return kind === 't' ? (360 * gone).toFixed(1) : (Number(far) * (1 - gone)).toFixed(2)
+  })
+
+type Timer = { cancel: () => void }
+
+/**
+ * The one timer behind all movement. Each draw that shows something moving asks for the next one, so it stops by
+ * itself once nothing moves or the pane is no longer drawn, and there is never more than one wait.
+ */
+export function ticker() {
+  let waiting: { timer: Timer; due: number } | undefined
+  let fired: number | undefined
+  return {
+    /** Called as a draw starts: true when it was the timer that asked for it. */
+    drawn(): boolean {
+      const own = fired !== undefined
+      fired = undefined
+      return own
+    },
+    /** Asks for a draw in `wait` ms. One already due by then is kept, unless it is long overdue and so lost. */
+    next(now: number, wait: number, after: (ms: number, fn: () => void) => Timer, redraw: () => void) {
+      const due = now + wait
+      if (waiting && waiting.due <= due && waiting.due > now - 1000) return
+      waiting?.timer.cancel()
+      const mine = { timer: undefined as unknown as Timer, due }
+      waiting = mine
+      mine.timer = after(wait, () => {
+        if (waiting !== mine) return
+        waiting = undefined
+        fired = due
+        redraw()
+      })
+    },
+    /** True when the timer asked for a draw a while ago and none came: the pane was closed, or only out of sight. */
+    stalled: (now: number) => fired !== undefined && now - fired > 2000,
+    /** Whether a draw is on its way. */
+    isRunning: () => waiting !== undefined,
+  }
+}

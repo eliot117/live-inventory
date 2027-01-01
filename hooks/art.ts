@@ -1,10 +1,10 @@
 // Every drawing the pane uses, as plain SVG strings. No engine calls, so they can be previewed with node.
-// Animation is CSS inside the picture (see motion.ts), so the pane never has to redraw to move.
+// What moves is only marked here; motion.ts turns the marks into a still picture for each moment.
 // Motion only ever goes one way: full turns, full laps and full-length sweeps. Nothing bounces or breathes.
 import { EXTRA_LOGOS } from './logos-extra'
 import { CLAUDE_PATH } from './claude-mark'
-import { petPose2Svg, type Pose } from './pet'
-import { dashes, looping, TURN } from './motion'
+import { petFrameSvg, petStep, type Pose } from './pet'
+import { travels, turns } from './motion'
 
 /** Claude's warm palette. */
 export const CLAY = '#d97757'
@@ -81,6 +81,17 @@ export function esc(s: string): string {
     .replace(/"/g, '&quot;')
 }
 
+/** The most characters a picture's spoken description keeps. */
+const ALT_MOST = 200
+/** Text for a picture's `alt`: the engine refuses the whole pane over one control character or half an emoji in it. */
+export function altText(s: string): string {
+  const said = s
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')
+  const chars = Array.from(said.slice(0, ALT_MOST * 2 + 2))
+  return chars.length > ALT_MOST ? `${chars.slice(0, ALT_MOST - 1).join('')}…` : chars.join('')
+}
+
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
 const line = (d: string, color: string, width = 2) =>
@@ -115,8 +126,7 @@ export const LAP_MS = 1550
 export const orbit = (cx: number, cy: number, r: number, color: string) => {
   const around = 2 * Math.PI * r
   return (
-    TURN +
-    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${(around * 0.3).toFixed(1)} ${(around * 0.7).toFixed(1)}" ${looping('li-turn', BEAT, 'linear', `transform-origin:${cx}px ${cy}px;`)}/>`
+    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${(around * 0.3).toFixed(1)} ${(around * 0.7).toFixed(1)}" ${turns(BEAT, cx, cy)}/>`
   )
 }
 
@@ -125,8 +135,7 @@ export const orbit = (cx: number, cy: number, r: number, color: string) => {
 const SMALL_BOX = 300
 const SMALL_LAP_MS = 2800
 const lap = (x: number, y: number, w: number, h: number, rx: number, color: string) =>
-  dashes('li-lap', 100) +
-  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="30 70" ${looping('li-lap', (2 * (w + h) < SMALL_BOX ? SMALL_LAP_MS : LAP_MS) / 1000)}/>`
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="30 70" ${travels((2 * (w + h) < SMALL_BOX ? SMALL_LAP_MS : LAP_MS) / 1000, 100)}/>`
 
 /** The coloured tile on a box header. A ring turns round it while that box is in use. */
 export function sectionIcon(id: SectionId, live: boolean): string {
@@ -159,7 +168,7 @@ export function stepIcon(status: 'pending' | 'in_progress' | 'completed'): strin
     14,
     14,
     `<circle cx="7" cy="7" r="5.5" fill="none" stroke="${CLAY}" stroke-opacity="0.3" stroke-width="2"/>` +
-      `${TURN}<g ${looping('li-turn', 0.5, 'linear', 'transform-origin:7px 7px;')}>${line('M7 1.5a5.5 5.5 0 0 1 5.5 5.5', CLAY, 2)}</g>` +
+      `<g ${turns(0.5, 7, 7)}>${line('M7 1.5a5.5 5.5 0 0 1 5.5 5.5', CLAY, 2)}</g>` +
       `<circle cx="7" cy="7" r="2" fill="${CLAY}"/>`,
   )
 }
@@ -234,7 +243,7 @@ export type Chip = { id: SectionId; value: string; live: boolean; links?: string
 /** The Claude mark: still when idle, turning in full circles while Claude works. */
 function mark(cx: number, cy: number, size: number, working: boolean): string {
   const shape = `<path d="${CLAUDE_PATH}" fill="${CLAY}" transform="translate(${-size / 2} ${-size / 2}) scale(${size / 24})"/>`
-  return `<g transform="translate(${cx} ${cy})">${working ? `${TURN}<g ${looping('li-turn', 1.2)}>${shape}</g>` : shape}</g>`
+  return `<g transform="translate(${cx} ${cy})">${working ? `<g ${turns(1.2)}>${shape}</g>` : shape}</g>`
 }
 
 /** The Claude mark on its own, for the top of the agent tree. */
@@ -255,25 +264,30 @@ export const CARD_PARTS: Record<CardPart, { y: number; h: number }> = {
   grid: { y: 128, h: 140 },
 }
 
-// The pet's frames take long to build and follow from its pose alone, so the last drawing is kept.
-let drawnPet: { pose: Pose; body: string } | undefined
-/** How many times the pet has been drawn afresh, for the tests. */
+// The pet comes back to the same few frames all the time, so each one is drawn once and kept.
+const petFrames = new Map<string, string>()
+/** How many of the pet's frames have been drawn afresh, for the tests. */
 export const petDrawings = { count: 0 }
-function petBody(pose: Pose, cx: number): string {
-  if (drawnPet?.pose !== pose) {
+function petBody(pose: Pose, cx: number, ms: number): string {
+  const step = petStep(pose, ms)
+  const key = `${pose}:${step.anim}:${step.frame}:${step.x}`
+  let body = petFrames.get(key)
+  if (body === undefined) {
     petDrawings.count += 1
-    drawnPet = { pose, body: petPose2Svg(pose, cx, 84, 5, undefined, 5.6) }
+    body = petFrameSvg(pose, step, cx, 84, 5, undefined, 5.6)
+    petFrames.set(key, body)
   }
-  return drawnPet.body
+  return body
 }
 
 /**
  * The narrow card beside the to-do list: the pixel pet and one counter for each box.
  * No background of its own, so it sits inside the pane's box in a light or a dark theme.
  * Each part is its own image: only a part whose content changed is drawn again.
+ * `poseMs` is how long the pet has held its pose, which picks its frame.
  */
-export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose }): Record<CardPart, string> {
-  const { working, chips, pose = working ? 'working' : 'idle' } = args
+export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose; poseMs?: number }): Record<CardPart, string> {
+  const { working, chips, pose = working ? 'working' : 'idle', poseMs = 0 } = args
   const mid = CARD_W / 2
   // The counters stand in two columns.
   const [cols, narrow, step, top] = [2, 70, 74, 130]
@@ -297,46 +311,8 @@ export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose })
   const part = (id: CardPart, body: string, h = CARD_PARTS[id].h) => SVG(CARD_W, h, body, `0 ${CARD_PARTS[id].y} ${CARD_W} ${h}`)
   return {
     // glowup's pixel pet in place of the Claude mark: 5 units a pixel across and a little more down, feet a little below the middle.
-    spark: part('spark', petBody(pose, mid)),
+    spark: part('spark', petBody(pose, mid, poseMs)),
     grid: part('grid', grid, gridH(chips)),
-  }
-}
-
-// The desktop pauses every animation in a mod's frame once the app rests, and a frame loaded then shows one still picture.
-// Its rule is `body[marginwidth="1"] *{animation-play-state:paused!important}`: this one is more specific, so the loops run.
-export const AWAKE = '<style>body[marginwidth] svg,body[marginwidth] svg *{animation-play-state:running!important}</style>'
-
-/** A whole picture with a loop in it, made to keep moving in a frame the app has paused. */
-export const awake = (svg: string) => (svg.startsWith('<svg') && svg.includes('animation:') ? svg.replace('>', `>${AWAKE}`) : svg)
-
-/**
- * A redraw reloads a picture and would snap every loop back to its start, which looks like rocking.
- * This starts each loop where the clock says it already is, so circles carry on round.
- */
-export function phased(svg: string, now: number): string {
-  return awake(svg.replace(/(animation:[\w-]+ ([\d.]+)s [\w-]+) infinite/g, (_, head, dur) => `${head} -${((now % (Number(dur) * 1000)) / 1000).toFixed(3)}s infinite`))
-}
-
-/** True for a drawing with something travelling round: a spinning ring, or a light lapping a box. */
-const goesRound = (svg: string) => /animation:li-(turn|lap) /.test(svg)
-
-/**
- * How to draw a picture so its circles run all the way round, the way the logo does: in a frame,
- * with markup that stays the same from one redraw to the next. Only a real change to the picture
- * (a count, a name) draws it again, and then from the point the circle had reached.
- */
-export function turning() {
-  const held = new Map<string, { plain: string; source: string }>()
-  // `framed`: a picture drawn in a frame, held still however it moves, since a new source reloads it.
-  return (key: string, plain: string, now: number, framed = false): { source: string; isInteractive: boolean } => {
-    if (!framed && !goesRound(plain)) {
-      held.delete(key)
-      return { source: phased(plain, now), isInteractive: false }
-    }
-    const last = held.get(key)
-    const source = last?.plain === plain ? last.source : phased(plain, now)
-    held.set(key, { plain, source })
-    return { source, isInteractive: true }
   }
 }
 
@@ -346,6 +322,10 @@ export function turning() {
  */
 export const MARK_H = 22
 export const enlarged = (svg: string) => svg.replace('viewBox="0 0 14 14" width="14" height="14"', `viewBox="0 -2.625 14 19.25" width="16" height="${MARK_H}"`)
+
+/** A longer text stops here: every line is 22px, and the engine refuses the pane over a picture taller than 4096px. */
+export const MOST_LINES = 12
+export const fewLines = (lines: string[]) => (lines.length > MOST_LINES ? [...lines.slice(0, MOST_LINES - 1), `${lines[MOST_LINES - 1]!.replace(/.$/su, '')}…`] : lines)
 
 /** The plan's name, the same size as the steps under it. */
 export function planTitle(lines: string[], width: number): string {

@@ -3,7 +3,8 @@ import { expect, mock, test } from 'claude-code/testing'
 type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
-import { liveCard, progressBar, phased, stepIcon, turning, AWAKE, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset, LAP_MS, petDrawings } from './art'
+import { MOST_LINES, altText, fewLines, liveCard, progressBar, stepIcon, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset, LAP_MS, petDrawings } from './art'
+import { moves, stillAt, travels, turns } from './motion'
 import { LAYOUT, graphHeight, graphSvg, readGraph } from './graph'
 import { webParts } from './panel'
 const MEMORY = [
@@ -30,6 +31,9 @@ let answerRequest: (argv: string[]) => object | Promise<object> = () => ({ ok: f
 
 // Told about every file read, for a test that watches them.
 let onRead: (path: string, length?: number) => void = () => {}
+
+/** How many times the mod has asked for the pane to be drawn again. */
+let redraws = 0
 
 function setup(on: On, files: Record<string, string>, opened: string[], runs: string[][], commands: Cmd[] = [], gate?: Promise<void>, history: unknown[] = [], onTool?: (e: unknown) => unknown, said: string[] = []) {
   on('session.start', async ($, e) => ({ cwd: e.cwd }) as never)
@@ -102,7 +106,7 @@ function setup(on: On, files: Record<string, string>, opened: string[], runs: st
     }
     return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
   })
-  on('ui.invalidate', async () => ({ value: undefined }) as never)
+  on('ui.invalidate', async () => ((redraws += 1), { value: undefined }) as never)
   on('ui.open', async ($, e) => {
     opened.push((e as { id: string }).id)
     return { value: { id: (e as { id: string }).id } } as never
@@ -441,7 +445,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const big = JSON.stringify({ nodes, links })
     const view = readGraph(big, 1)!
     for (const width of [300, 420, 840]) {
-      expect(phased(graphSvg(view, width, graphHeight(view.top.length)), 1234567).length, `as sent, ${width} wide`).toBeLessThanOrEqual(131072)
+      expect(graphSvg(view, width, graphHeight(view.top.length)).length, `as sent, ${width} wide`).toBeLessThanOrEqual(131072)
     }
     const clock = setup(on, { '/Users/test/vault/graphify-out/graph.json': big }, [], [])
     on('fs.stat', async () => ({ value: { size: big.length, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
@@ -1032,6 +1036,9 @@ test('the hooks box names each hook and counts each firing once', { timeoutMs: 3
   expect((await ui.findAll({ type: 'Text', text: /^2x$/ })).length, 'two tool calls, two stops').toBe(2)
 })
 
+/** Markup the app would have to play, or a mark nobody turned into a place: neither may reach the pane. */
+const UNPLAYED = /animation|<animate|@keyframes|@/
+
 test('the preview is fitted to the middle of its box, names on hover, and caps a large graph', () => {
   const ids = Array.from({ length: 400 }, (_, i) => `n${i}`)
   const text = JSON.stringify({
@@ -1044,8 +1051,9 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect(svg, 'no line of small print under the drawing').not.toContain('most connected')
   expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · \d+ links<\/tspan><tspan [^>]*fill="#\w+">Zero club</)
   expect(svg).toContain('.n:hover text{opacity:1}')
-  expect(svg, 'lights travel along the links').toContain('animation:li-lights 0.4s')
-  expect(svg, 'no SVG timing, which a frame may never start').not.toContain('<animate')
+  expect(svg, 'lights lie along the links').toContain('stroke-dasharray=')
+  expect(svg, 'and stand still, so a redraw never loads the picture afresh under the pointer').not.toMatch(UNPLAYED)
+  expect(graphSvg(view, 400), 'kept from one draw to the next').toBe(svg)
   expect(svg.length, 'inside the Svg limit').toBeLessThan(131072)
   // The solid dots only: the unseen rings to point at are drawn over them.
   const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="#/g)].map(m => [Number(m[1]), Number(m[2]), Number(m[3])] as const)
@@ -1202,10 +1210,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') {
       const words = (await ui.findAll({ type: 'Svg' })).find(s => /^Using Gmail/.test(String(s.props.alt)))
       expect(words, 'the card has no action text').toBeUndefined()
-      // A connector search is reading work: the pixel pet walks, and its frames animate.
+      // A connector search is reading work: the pixel pet walks.
       const pet = (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === 'Pixel pet: walk')
-      expect(String(pet?.props.source), 'it animates').toMatch(/animation:li-[\w-]+ [\d.]+s step-end/)
-      expect(pet?.props.isInteractive, 'drawn in a frame').toBe(true)
+      expect(String(pet?.props.source), 'it is drawn').toContain('crispEdges')
+      expect(pet?.props.isInteractive, 'a plain picture').toBeFalsy()
     } else {
       expect(await ui.find({ text: /Using Gmail/ }), 'the card has no action text').toBeUndefined()
       expect(await ui.find({ text: /^✳$/ }), 'the mark says it is working').toBeDefined()
@@ -1353,7 +1361,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') {
       expect((await ui.findAll({ type: 'Svg' })).some(s => /^Graph of register/.test(String(s.props.alt))), 'drawn').toBe(true)
       const drawn = (await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!
-      expect(drawn.props.isInteractive, 'in a frame, so a redraw leaves the lights running').toBe(true)
+      expect(drawn.props.isInteractive, 'in a frame, for the names on hover').toBe(true)
       expect(String(drawn.props.source), 'one community only: no links between groups, so no lights').not.toContain('stroke-dashoffset')
       const tall = async () => Number((await ui.findAll({ type: 'Svg' })).find(s => /^Graph of/.test(String(s.props.alt)))!.props.height)
       const was = await tall()
@@ -1446,67 +1454,122 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
 test('a redraw carries a spinner on from where it was, never back to its start', () => {
   const spin = stepIcon('in_progress')
-  expect(phased(spin, 0), 'at zero').toContain('animation:li-turn 0.5s linear -0.000s infinite')
-  expect(phased(spin, 2200), 'part way round').toContain('animation:li-turn 0.5s linear -0.200s infinite')
+  expect(moves(spin)).toBe(true)
+  expect(stillAt(spin, 0), 'at zero').toContain('rotate(0.0 7 7)')
+  expect(stillAt(spin, 2200), 'four turns and two fifths').toContain('rotate(144.0 7 7)')
+  expect(moves(stillAt(spin, 2200)), 'a still picture').toBe(false)
 })
 
-test('the pixel pet and the to-do spinner run in a frame that a redraw leaves alone', { timeoutMs: 30000 }, async ($, on) => {
-  const clock = setup(on, {}, [], [])
+test('the pet, the to-do spinner and the lights stand further on at each redraw', { timeoutMs: 30000 }, async ($, on) => {
+  let release = () => {}
+  const clock = setup(on, {}, [], [], [], new Promise<void>(done => (release = done)))
   on('turn.start', async ($, e) => ({ turnId: e.turnId }) as never)
   await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
   await clock.settle()
   const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
-  await call({ tool: 'TodoWrite', tool_use_id: 'w1', todos: [{ content: 'Spin', status: 'in_progress', activeForm: 'Spinning' }] })
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
+  const pending = [
+    call({ tool: 'mcp__00000000-0000-0000-0000-00000000000a__search_threads', tool_use_id: 'g1', query: 'invoice' }),
+    call({ tool: 'Skill', tool_use_id: 's1', skill: 'video-prep' }),
+  ]
   await clock.settle()
   const look = async () => {
     const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'desktop', component: 'Pane', requestId: 'live-inventory', props: paneProps })
     const all = await ui.findAll({ type: 'Svg' })
-    const found = ['Pixel pet: walk', 'in progress'].map(alt => all.find(s => s.props.alt === alt)?.props)
     await ui.unmount()
-    return found
+    return all.map(a => a.props)
   }
-  const before = await look()
-  await clock.advance(1234)
-  const after = await look()
-  before.forEach((props, i) => {
-    expect(props?.isInteractive, 'drawn in a frame').toBe(true)
-    // The pet flips frames; the to-do spinner turns whole circles.
-    expect(String(props?.source)).toMatch(i === 0 ? /@keyframes li-walk-\d+\{[^<]*visibility:/ : /animation:li-turn /)
-    expect(String(props?.source), 'moves even when the app pauses the frame').toContain(AWAKE)
-    expect(after[i]?.source, 'the same markup later').toBe(props?.source)
-  })
+  const draws = [await look()]
+  for (let i = 0; i < 3; i += 1) {
+    await clock.advance(200)
+    draws.push(await look())
+  }
+  for (const props of draws.flat()) {
+    expect(String(props.source), `${props.alt}: nothing for the app to play`).not.toMatch(UNPLAYED)
+    expect(props.isInteractive, `${props.alt}: a plain picture`).toBeFalsy()
+  }
+  for (const alt of ['Pixel pet: walk', 'Connectors box, in use', 'Skills box, in use', 'counts for each box']) {
+    const seen = draws.map(d => d.find(p => p.alt === alt)?.source)
+    expect(seen[0], `${alt} is drawn`).toBeDefined()
+    expect(new Set(seen).size, `${alt} moves at every redraw`).toBe(4)
+  }
+  release()
+  await Promise.all(pending)
+  await clock.settle()
 })
 
-test('a frame the app has paused still runs its loops', () => {
-  expect(phased(stepIcon('in_progress'), 0), 'a spinner').toContain(AWAKE)
-  expect(phased(sectionIcon('agents', true), 0), 'a ring').toContain(AWAKE)
-  expect(phased(progressBar(1, 4, 200), 0), 'nothing moving, nothing added').not.toContain(AWAKE)
+test('one timer redraws the pane while something moves, and stops with it', { timeoutMs: 30000 }, async ($, on) => {
+  const opened: string[] = []
+  const clock = setup(on, {}, opened, [])
+  redraws = 0
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const draw = async (surface: 'desktop' | 'terminal') => {
+    const ui = await $.ui.mount({ plugin: 'live-inventory', surface, component: 'Pane', requestId: 'live-inventory', props: paneProps })
+    await ui.unmount()
+  }
+  const during = async (ms: number) => {
+    const before = redraws
+    await clock.advance(ms)
+    return redraws - before
+  }
+  await draw('desktop')
+  // The idle pet holds its first frame for half a second.
+  expect(await during(450), 'no redraw before the next frame').toBe(0)
+  expect(await during(100), 'then one').toBe(1)
+  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+  await call({ tool: 'TodoWrite', tool_use_id: 'w1', todos: [{ content: 'Spin', status: 'in_progress', activeForm: 'Spinning' }] })
+  for (let i = 0; i < 5; i += 1) await draw('desktop')
+  expect(await during(210), 'five draws still share one wait').toBe(1)
+  expect(await during(1500), 'a pane that is not drawn again is left alone').toBe(0)
+  expect(await during(6000), 'an open pane that was out of sight is asked again').toBeGreaterThan(0)
+  opened.push('closed:live-inventory')
+  await during(3000)
+  expect(await during(20_000), 'a closed pane never is').toBe(0)
+  await draw('terminal')
+  expect(await during(20_000), 'nothing moves in a terminal').toBe(0)
+})
+
+test('control characters and endless texts do not blank the pane', { timeoutMs: 30000 }, async ($, on) => {
+  const evil = 'a\u001b[31mb\u007fc\u0085d\u0000e\u009ff\ud83d'
+  const clock = setup(on, { '/Users/test/vault/graphify-out/graph.json': JSON.stringify({ nodes: [{ id: 'a', label: evil }, { id: 'b', label: 'b' }], links: [{ source: 'a', target: 'b' }] }) }, [], [])
+  on('fs.stat', async () => ({ value: { size: 200, mtimeMs: 5, kind: 'file', isLink: false } }) as never)
+  on('agent.spawn', async () => ({ agentId: 'x1', model: 'haiku' }) as never)
+  await $.session.start({ source: 'startup', cwd: '/Users/test/vault', surface: 'desktop', isInteractive: true } as never)
+  await clock.settle()
+  const call = $.tool.call as unknown as (input: Record<string, unknown>) => Promise<unknown>
+  await call({ tool: 'mcp__helper-desk__plan', tool_use_id: 'p1', title: `${evil} ${'long title '.repeat(900)}`, steps: [{ text: evil, status: 'pending' }, { text: 'word '.repeat(2400), status: 'in_progress' }, { text: 'x'.repeat(12_000), status: 'completed' }] })
+  await ($.agent.spawn as unknown as (input: Record<string, unknown>) => Promise<unknown>)({ description: evil, prompt: 'p', subagentType: 'general-purpose' })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'live-inventory', surface: 'desktop', component: 'Pane', requestId: 'live-inventory', props: paneProps })
+  const all = (await ui.findAll({ type: 'Svg' })).map(s => s.props)
+  expect(all.some(p => /^Graph of a \[31mb c d e f, b$/.test(String(p.alt))), 'the graph, its names cleaned').toBe(true)
+  expect(all.filter(p => /^(word|x{9})/.test(String(p.alt))).length, 'both long steps').toBe(2)
+  for (const p of all) {
+    expect(String(p.alt)).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/)
+    expect(Array.from(String(p.alt)).length).toBeLessThanOrEqual(200)
+    expect(Number(p.height), String(p.alt).slice(0, 20)).toBeLessThanOrEqual(4096)
+  }
+  await ui.unmount()
+  expect(altText('\ud83d\ude00'.repeat(300)).endsWith('\ud83d\ude00…'), 'never half an emoji').toBe(true)
+  expect(fewLines(['a', 'b'])).toEqual(['a', 'b'])
+  const cut = fewLines(Array.from({ length: 400 }, () => 'line'))
+  expect([cut.length, cut[cut.length - 1]]).toEqual([MOST_LINES, 'lin…'])
 })
 
 test('the progress bar is grey with a green fill and nothing moving', () => {
   const bar = progressBar(1, 4, 200)
   expect(bar).toContain('fill="#b0aea5" opacity="0.3"')
-  expect(bar).not.toContain('<animate')
+  expect(bar).not.toMatch(UNPLAYED)
   expect(bar).not.toContain('#d97757')
 })
 
-test('every other circle is drawn the same way as the logo', () => {
-  const spin = turning()
-  const rings = {
-    box: sectionIcon('agents', true),
-    item: kindIcon('skill', true),
-    plugin: monogram('automode', '#d1453b', true),
-    connector: connectorTile(undefined, 'Notion', 2, true),
-  }
-  for (const [key, plain] of Object.entries(rings)) {
-    const first = spin(key, plain, 1000)
-    expect(first.isInteractive, `${key} in a frame`).toBe(true)
-    expect(spin(key, plain, 2234).source, `${key} left alone by a redraw`).toBe(first.source)
-  }
-  const changed = spin('connector', connectorTile(undefined, 'Notion', 3, true), 2400 + 600)
-  expect(changed.source, 'a new count carries on from the point reached').toContain('2.8s linear -0.200s infinite')
-  expect(spin('box', sectionIcon('agents', false), 3000).isInteractive, 'at rest, a plain picture').toBe(false)
+test('every ring and light goes one way round, and a new count does not start it over', () => {
+  const rings = [sectionIcon('agents', true), kindIcon('skill', true), monogram('automode', '#d1453b', true)]
+  for (const ring of rings) expect(stillAt(ring, 1000)).toMatch(/rotate\(154\.3 /)
+  const light = (count: number, now: number) => /stroke-dashoffset="([\d.]+)"/.exec(stillAt(connectorTile(undefined, 'Notion', count, true), now))![1]
+  expect([light(2, 0), light(2, 700), light(3, 1400)], 'a quarter of its lap at a time').toEqual(['100.00', '75.00', '50.00'])
+  expect(moves(sectionIcon('agents', false)), 'at rest, nothing moves').toBe(false)
 })
 
 test('a narrow title keeps the node count and which graph it is', () => {
@@ -1697,9 +1760,9 @@ test('a toast says when a graph is too big to draw, once', { timeoutMs: 30000 },
 
 test('the light round a box in use laps in 1.55 s, slower round a small one; its rings stay quick', () => {
   expect(LAP_MS).toBe(1550)
-  expect(titleStrip('graph', 'Graphify', '', 270, true)).toContain('animation:li-lap 1.55s')
-  expect(connectorTile(undefined, 'Notion', 2, true)).toContain('animation:li-lap 2.8s')
-  expect(sectionIcon('agents', true)).toContain('animation:li-turn 0.7s')
+  expect(titleStrip('graph', 'Graphify', '', 270, true)).toContain(travels(1.55, 100))
+  expect(connectorTile(undefined, 'Notion', 2, true)).toContain(travels(2.8, 100))
+  expect(sectionIcon('agents', true)).toContain(turns(0.7, 15, 15))
 })
 
 test('a graph seen while its build still runs is said once, as built', { timeoutMs: 30000 }, async ($, on) => {
@@ -1876,12 +1939,12 @@ test('a long transcript is never read whole when a chat with earlier calls loads
 })
 
 test("the pet's frames are built once for a pose, not at every draw", () => {
-  const card = (pose: 'idle' | 'hop') => liveCard({ working: false, chips: [], pose }).spark
+  const card = (pose: 'work-dance' | 'hop') => liveCard({ working: false, chips: [], pose }).spark
   card('hop')
   const before = petDrawings.count
-  const first = card('idle')
-  expect(card('idle')).toBe(first)
+  const first = card('work-dance')
+  expect(card('work-dance')).toBe(first)
   expect(petDrawings.count - before, 'one drawing for two draws').toBe(1)
   expect(card('hop'), 'another pose is another picture').not.toBe(first)
-  expect(card('idle'), 'and back again is the same one').toBe(first)
+  expect(card('work-dance'), 'and back again is the same one').toBe(first)
 })
