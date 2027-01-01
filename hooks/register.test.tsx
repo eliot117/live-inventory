@@ -1044,8 +1044,8 @@ test('the preview is fitted to the middle of its box, names on hover, and caps a
   expect(svg, 'no line of small print under the drawing').not.toContain('most connected')
   expect(svg, 'name and community on hover, escaped').toMatch(/name&lt;\d+&gt; · \d+ links<\/tspan><tspan [^>]*fill="#\w+">Zero club</)
   expect(svg).toContain('.n:hover text{opacity:1}')
-  expect(svg, 'lights travel along the links').toContain('<animate attributeName="stroke-dashoffset"')
-  expect(svg, 'no light inside a community').not.toContain('dur="0.27s"')
+  expect(svg, 'lights travel along the links').toContain('animation:li-lights 0.4s')
+  expect(svg, 'no SVG timing, which a frame may never start').not.toContain('<animate')
   expect(svg.length, 'inside the Svg limit').toBeLessThan(131072)
   // The solid dots only: the unseen rings to point at are drawn over them.
   const spots = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="#/g)].map(m => [Number(m[1]), Number(m[2]), Number(m[3])] as const)
@@ -1204,7 +1204,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(words, 'the card has no action text').toBeUndefined()
       // A connector search is reading work: the pixel pet walks, and its frames animate.
       const pet = (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === 'Pixel pet: walk')
-      expect(String(pet?.props.source), 'it animates').toContain('<animate attributeName="visibility"')
+      expect(String(pet?.props.source), 'it animates').toMatch(/animation:li-[\w-]+ [\d.]+s step-end/)
       expect(pet?.props.isInteractive, 'drawn in a frame').toBe(true)
     } else {
       expect(await ui.find({ text: /Using Gmail/ }), 'the card has no action text').toBeUndefined()
@@ -1446,8 +1446,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
 test('a redraw carries a spinner on from where it was, never back to its start', () => {
   const spin = stepIcon('in_progress')
-  expect(phased(spin, 0), 'at zero').toContain('begin="-0.000s"')
-  expect(phased(spin, 2200), 'part way round').toContain('begin="-0.200s" dur="0.5s"')
+  expect(phased(spin, 0), 'at zero').toContain('animation:li-turn 0.5s linear -0.000s infinite')
+  expect(phased(spin, 2200), 'part way round').toContain('animation:li-turn 0.5s linear -0.200s infinite')
 })
 
 test('the pixel pet and the to-do spinner run in a frame that a redraw leaves alone', { timeoutMs: 30000 }, async ($, on) => {
@@ -1472,7 +1472,7 @@ test('the pixel pet and the to-do spinner run in a frame that a redraw leaves al
   before.forEach((props, i) => {
     expect(props?.isInteractive, 'drawn in a frame').toBe(true)
     // The pet flips frames; the to-do spinner turns whole circles.
-    expect(String(props?.source)).toMatch(i === 0 ? /attributeName="visibility" calcMode="discrete"/ : /type="rotate" from="0[^"]*" to="360/)
+    expect(String(props?.source)).toMatch(i === 0 ? /@keyframes li-walk-\d+\{[^<]*visibility:/ : /animation:li-turn /)
     expect(after[i]?.source, 'the same markup later').toBe(props?.source)
   })
 })
@@ -1498,7 +1498,7 @@ test('every other circle is drawn the same way as the logo', () => {
     expect(spin(key, plain, 2234).source, `${key} left alone by a redraw`).toBe(first.source)
   }
   const changed = spin('connector', connectorTile(undefined, 'Notion', 3, true), 2400 + 600)
-  expect(changed.source, 'a new count carries on from the point reached').toContain('begin="-0.200s"')
+  expect(changed.source, 'a new count carries on from the point reached').toContain('2.8s linear -0.200s infinite')
   expect(spin('box', sectionIcon('agents', false), 3000).isInteractive, 'at rest, a plain picture').toBe(false)
 })
 
@@ -1519,7 +1519,7 @@ test('a title row keeps its icon, title and count in place when it lights up', (
   const rest = titleStrip('files', 'Context files', '17', 480, false)
   const lit = titleStrip('files', 'Context files', '17', 480, true)
   expect(rest, 'no light at rest').not.toContain('<rect')
-  expect(lit.replace(/<rect[^>]*\/>|<rect[^>]*><animate[^>]*\/><\/rect>/g, ''), 'otherwise the same drawing').toBe(rest)
+  expect(lit.replace(/<style>[^<]*<\/style>|<rect[^>]*\/>/g, ''), 'otherwise the same drawing').toBe(rest)
 })
 
 test('the fold arrow stands further from the count, except in the to-do box', () => {
@@ -1690,9 +1690,9 @@ test('a toast says when a graph is too big to draw, once', { timeoutMs: 30000 },
 
 test('the light round a box in use laps in 1.55 s, slower round a small one; its rings stay quick', () => {
   expect(LAP_MS).toBe(1550)
-  expect(titleStrip('graph', 'Graphify', '', 270, true)).toContain('dur="1.55s"')
-  expect(connectorTile(undefined, 'Notion', 2, true)).toContain('dur="2.8s"')
-  expect(sectionIcon('agents', true)).toContain('dur="0.7s"')
+  expect(titleStrip('graph', 'Graphify', '', 270, true)).toContain('animation:li-lap 1.55s')
+  expect(connectorTile(undefined, 'Notion', 2, true)).toContain('animation:li-lap 2.8s')
+  expect(sectionIcon('agents', true)).toContain('animation:li-turn 0.7s')
 })
 
 test('a graph seen while its build still runs is said once, as built', { timeoutMs: 30000 }, async ($, on) => {

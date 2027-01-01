@@ -2,6 +2,10 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.30.12] - 2027-01-01
+### Fixed
+- Rings, box lights, the to-do spinner, the pet and the graph's lights could stand still from the moment they appeared. The app draws them in sandboxed frames, where SVG's own animation does not always start. They now move by CSS.
+
 ## [0.30.11] - 2027-01-01
 ### Added
 - A ↺ button between + and − puts the Graphify box back to its default size. It shows only when the size was changed.

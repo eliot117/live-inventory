@@ -2,6 +2,7 @@
 import type { AgentRow, SessionRow, Team } from '../types'
 import { CLAUDE_PATH } from './claude-mark'
 import { CLAY, AMBER, esc, orbit } from './art'
+import { dashes, looping } from './motion'
 
 /** Helper Desk's eight crab colours, in the order it hands them out. */
 export const HUES = ['#dc2626', '#ea580c', '#eab308', '#16a34a', '#0d9488', '#2563eb', '#9333ea', '#db2777']
@@ -199,8 +200,8 @@ export function treeSvg(rows: TreeRow[], width: number, band?: number): string {
       const color = r.kind === 'session' ? CLAY : AMBER
       const dash = r.kind === 'session' ? ' stroke-dasharray="4 4"' : ''
       // A working agent's line flows from parent to child.
-      const flow = r.working ? `<animate attributeName="stroke-dashoffset" from="16" to="0" dur="0.35s" repeatCount="indefinite"/>` : ''
-      return `<path d="M${px} ${from}V${mid(i) - 8}Q${px} ${mid(i)} ${px + 8} ${mid(i)}H${left(r.depth)}" fill="none" stroke="${color}" stroke-width="2" stroke-opacity="0.75"${r.working ? ' stroke-dasharray="5 3"' : dash}>${flow}</path>`
+      const flow = r.working ? ` ${looping('li-flow', 0.35)}` : ''
+      return `<path d="M${px} ${from}V${mid(i) - 8}Q${px} ${mid(i)} ${px + 8} ${mid(i)}H${left(r.depth)}" fill="none" stroke="${color}" stroke-width="2" stroke-opacity="0.75"${r.working ? ' stroke-dasharray="5 3"' : dash}${flow}/>`
     })
     .join('')
   const nodes = rows
@@ -224,5 +225,5 @@ export function treeSvg(rows: TreeRow[], width: number, band?: number): string {
   const top =
     `<path d="${CLAUDE_PATH}" fill="${CLAY}" transform="translate(6 ${ROW_H / 2 - 12})"/>` +
     `<text x="44" y="${ROW_H / 2 + 5}" ${FONT} font-size="13" font-weight="700" fill="${CLAY}">This chat</text>`
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${top0} ${w} ${high}" width="${w}" height="${high}">${lines}${band ? '' : top}${nodes}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${top0} ${w} ${high}" width="${w}" height="${high}">${rows.some(r => r.working) ? dashes('li-flow', 16) : ''}${lines}${band ? '' : top}${nodes}</svg>`
 }

@@ -1,5 +1,5 @@
 // The pixel pet on the Claude card: glowup's Clawd (hooks/pet-clawd.ts) drawn as one SVG per pose.
-// Every frame of a pose sits in the picture once and SMIL switches which one shows, so the markup of a
+// Every frame of a pose sits in the picture once and CSS switches which one shows, so the markup of a
 // pose never changes between redraws and the animation runs on without restarting (the locked method).
 // The pose rules follow glowup's petPose (MIT, see pet-clawd.ts), fed from what this mod already sees.
 // Pure: no `$`, no module state.
@@ -162,9 +162,9 @@ export function petPose2Svg(pose: Pose, cx: number, ground: number, scale: numbe
   const walks = steps.some(s => s.x !== 0)
   const left = cx - ((sheet.w + (walks ? WALK_PX : 0)) * scale) / 2
   const top = ground - sheet.h * tall
-  const repeat = loop ? 'indefinite' : '1'
+  const steady: string[] = []
   const body = [...groups.values()]
-    .map(g => {
+    .map((g, i) => {
       const values: string[] = []
       const times: number[] = []
       let shown = false
@@ -179,14 +179,20 @@ export function petPose2Svg(pose: Pose, cx: number, ground: number, scale: numbe
         if (e < total) flip(e, false)
       }
       const always = values.length === 1 && shown
-      const anim = always
-        ? ''
-        : `<animate attributeName="visibility" calcMode="discrete" values="${values.join(';')}" keyTimes="${times.map(ft).join(';')}" dur="${ft(total / 1000)}s" repeatCount="${repeat}"${loop ? '' : ' fill="freeze"'}/>`
+      let anim = ''
+      if (!always) {
+        // Each value holds until the next step (step-end), and the last one to the end.
+        const name = `li-${pose}-${i}`
+        const at = (v: string) => [...times.filter((_, n) => values[n] === v).map(x => `${ft(x * 100)}%`), ...(values[values.length - 1] === v ? ['100%'] : [])]
+        const steps = ['visible', 'hidden'].filter(v => at(v).length).map(v => `${at(v).join(',')}{visibility:${v}}`)
+        steady.push(`@keyframes ${name}{${steps.join('')}}`)
+        anim = ` style="animation:${name} ${ft(total / 1000)}s step-end ${loop ? 'infinite' : '1 forwards'}"`
+      }
       const px = sheet.animations[g.anim]!.frames[g.frame]!.px
-      return `<g visibility="${g.spans[0]![0] === 0 ? 'visible' : 'hidden'}" transform="translate(${ft(left + g.x * scale)} ${ft(top)}) scale(${scale}${tall === scale ? '' : ` ${tall}`})">${anim}${framePaths(px, sheet.palette)}</g>`
+      return `<g visibility="${g.spans[0]![0] === 0 ? 'visible' : 'hidden'}" transform="translate(${ft(left + g.x * scale)} ${ft(top)}) scale(${scale}${tall === scale ? '' : ` ${tall}`})"${anim}>${framePaths(px, sheet.palette)}</g>`
     })
     .join('')
-  return `<g shape-rendering="crispEdges">${body}</g>`
+  return `<style>${steady.join('')}</style><g shape-rendering="crispEdges">${body}</g>`
 }
 
 /** Every pose the pet has, for tests and previews. */

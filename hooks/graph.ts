@@ -1,6 +1,7 @@
 // The Graphify box: the folder's own knowledge graph (graphify-out/graph.json), drawn small. No engine calls.
 import type { GraphView } from '../types'
 import { esc, phased } from './art'
+import { dashes, looping } from './motion'
 
 export const NO_GRAPH: GraphView = { nodes: 0, links: 0, top: [], edges: [], mtime: 0 }
 /** A bigger graph file is not drawn. Above 4 MB it is read in pieces, the engine's limit for one read. */
@@ -638,12 +639,13 @@ function drawGraph(view: GraphView, width: number, height: number, zoom: number)
   const lit = long < 36000
   // The more links there are, the finer and fainter each is, so they stay readable.
   const fine = view.edges.length > 700 ? 0.7 : 1
-  const lines = drawn
+  const moving = lit && drawn.some(p => !p.own) ? dashes('li-lights', GLOW / q) : ''
+  const lines = moving + drawn
     .map(({ stroke, own, d }) => {
       // Over each link between communities, a soft light that travels from its source to its target: a wide faint dash under a fine one.
       // Both move one whole gap a turn, so the loop has no seam.
       const light = (wide: number, seen: number) =>
-        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}"><animate attributeName="stroke-dashoffset" from="${GLOW / q}" to="0" dur="0.4s" repeatCount="indefinite"/></path>`
+        `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${wide / q}" stroke-opacity="${seen}" stroke-linecap="round" stroke-dasharray="${2 / q} ${(GLOW - 2) / q}" ${looping('li-lights', 0.4)}/>`
       return (
         `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${((own ? 1.1 : 0.8) * fine) / q}" stroke-opacity="${(own ? 0.65 : 0.28) * fine}"/>` +
         (halo && !own ? light(4, 0.14) : '') +

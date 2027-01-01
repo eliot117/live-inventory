@@ -1,9 +1,10 @@
 // Every drawing the pane uses, as plain SVG strings. No engine calls, so they can be previewed with node.
-// Animation is SMIL: it runs inside the image, so the pane never has to redraw to move.
+// Animation is CSS inside the picture (see motion.ts), so the pane never has to redraw to move.
 // Motion only ever goes one way: full turns, full laps and full-length sweeps. Nothing bounces or breathes.
 import { EXTRA_LOGOS } from './logos-extra'
 import { CLAUDE_PATH } from './claude-mark'
 import { petPose2Svg, type Pose } from './pet'
+import { dashes, looping, TURN } from './motion'
 
 /** Claude's warm palette. */
 export const CLAY = '#d97757'
@@ -105,8 +106,8 @@ const iconAt = (id: SectionId | ItemKind, x: number, y: number, size: number, co
     ? critterAt(x, y, size, color)
     : `<g transform="translate(${x} ${y}) scale(${size / 24})${id === 'plugins' ? ' rotate(45 12 12)' : ''}">${line(PATHS[id], color, width)}</g>`
 
-/** One sweep of a ring takes this long. */
-const BEAT = '0.7s'
+/** One sweep of a ring takes this many seconds. */
+const BEAT = 0.7
 /** One lap of the border round a box in use: slower than the rings. */
 export const LAP_MS = 1550
 
@@ -114,8 +115,8 @@ export const LAP_MS = 1550
 export const orbit = (cx: number, cy: number, r: number, color: string) => {
   const around = 2 * Math.PI * r
   return (
-    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${(around * 0.3).toFixed(1)} ${(around * 0.7).toFixed(1)}">` +
-    `<animateTransform attributeName="transform" type="rotate" from="0 ${cx} ${cy}" to="360 ${cx} ${cy}" dur="${BEAT}" repeatCount="indefinite"/></circle>`
+    TURN +
+    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${(around * 0.3).toFixed(1)} ${(around * 0.7).toFixed(1)}" ${looping('li-turn', BEAT, 'linear', `transform-origin:${cx}px ${cy}px;`)}/>`
   )
 }
 
@@ -124,8 +125,8 @@ export const orbit = (cx: number, cy: number, r: number, color: string) => {
 const SMALL_BOX = 300
 const SMALL_LAP_MS = 2800
 const lap = (x: number, y: number, w: number, h: number, rx: number, color: string) =>
-  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="30 70">` +
-  `<animate attributeName="stroke-dashoffset" from="100" to="0" dur="${(2 * (w + h) < SMALL_BOX ? SMALL_LAP_MS : LAP_MS) / 1000}s" repeatCount="indefinite"/></rect>`
+  dashes('li-lap', 100) +
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="30 70" ${looping('li-lap', (2 * (w + h) < SMALL_BOX ? SMALL_LAP_MS : LAP_MS) / 1000)}/>`
 
 /** The coloured tile on a box header. A ring turns round it while that box is in use. */
 export function sectionIcon(id: SectionId, live: boolean): string {
@@ -158,7 +159,7 @@ export function stepIcon(status: 'pending' | 'in_progress' | 'completed'): strin
     14,
     14,
     `<circle cx="7" cy="7" r="5.5" fill="none" stroke="${CLAY}" stroke-opacity="0.3" stroke-width="2"/>` +
-      `<g>${line('M7 1.5a5.5 5.5 0 0 1 5.5 5.5', CLAY, 2)}<animateTransform attributeName="transform" type="rotate" from="0 7 7" to="360 7 7" dur="0.5s" repeatCount="indefinite"/></g>` +
+      `${TURN}<g ${looping('li-turn', 0.5, 'linear', 'transform-origin:7px 7px;')}>${line('M7 1.5a5.5 5.5 0 0 1 5.5 5.5', CLAY, 2)}</g>` +
       `<circle cx="7" cy="7" r="2" fill="${CLAY}"/>`,
   )
 }
@@ -233,8 +234,7 @@ export type Chip = { id: SectionId; value: string; live: boolean; links?: string
 /** The Claude mark: still when idle, turning in full circles while Claude works. */
 function mark(cx: number, cy: number, size: number, working: boolean): string {
   const shape = `<path d="${CLAUDE_PATH}" fill="${CLAY}" transform="translate(${-size / 2} ${-size / 2}) scale(${size / 24})"/>`
-  const turn = working ? `<animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1.2s" repeatCount="indefinite"/>` : ''
-  return `<g transform="translate(${cx} ${cy})"><g>${shape}${turn}</g></g>`
+  return `<g transform="translate(${cx} ${cy})">${working ? `${TURN}<g ${looping('li-turn', 1.2)}>${shape}</g>` : shape}</g>`
 }
 
 /** The Claude mark on its own, for the top of the agent tree. */
@@ -307,11 +307,11 @@ export function liveCard(args: { working: boolean; chips: Chip[]; pose?: Pose })
  * This starts each loop where the clock says it already is, so circles carry on round.
  */
 export function phased(svg: string, now: number): string {
-  return svg.replace(/ dur="([\d.]+)s" repeatCount="indefinite"/g, (all, dur) => ` begin="-${((now % (Number(dur) * 1000)) / 1000).toFixed(3)}s"${all}`)
+  return svg.replace(/(animation:[\w-]+ ([\d.]+)s [\w-]+) infinite/g, (_, head, dur) => `${head} -${((now % (Number(dur) * 1000)) / 1000).toFixed(3)}s infinite`)
 }
 
 /** True for a drawing with something travelling round: a spinning ring, or a light lapping a box. */
-const goesRound = (svg: string) => /type="rotate"|attributeName="stroke-dashoffset" from="100" to="0"/.test(svg)
+const goesRound = (svg: string) => /animation:li-(turn|lap) /.test(svg)
 
 /**
  * How to draw a picture so its circles run all the way round, the way the logo does: in a frame,

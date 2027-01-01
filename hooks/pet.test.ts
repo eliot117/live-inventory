@@ -12,13 +12,14 @@ test('every one of the pet\'s animations is there, and only the pet', () => {
 test('each pose draws, animates its frames and fits the picture limit', () => {
   for (const p of POSES) {
     const svg = petPose2Svg(p, 75, 80, 4.5)
-    expect(svg, p).toContain('attributeName="visibility"')
+    expect(svg, p).toMatch(/@keyframes li-[\w-]+\{[^<]*visibility:/)
+    expect(svg, `${p} has no SVG timing`).not.toContain('<animate')
     expect(svg.length, p).toBeLessThan(120_000)
     expect(petPose2Svg(p, 75, 80, 4.5), `${p} is the same every time`).toBe(svg)
   }
   // Once poses stop on their last frame; loops run on.
-  expect(petPose2Svg('hop', 75, 80, 4.5)).toContain('fill="freeze"')
-  expect(petPose2Svg('idle', 75, 80, 4.5)).toContain('repeatCount="indefinite"')
+  expect(petPose2Svg('hop', 75, 80, 4.5)).toContain('step-end 1 forwards')
+  expect(petPose2Svg('idle', 75, 80, 4.5)).toContain('step-end infinite')
 })
 
 test('the pose follows what Claude is doing, as glowup does', () => {
