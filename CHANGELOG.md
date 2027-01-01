@@ -2,6 +2,14 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [SemVer](https://semver.org/).
 
+## [0.31.1] - 2027-01-01
+### Changed
+- Movement is drawn ten times a second instead of five, the most the app takes, and the agent line's dashes travel twice as fast.
+- The to-do spinner takes 1.2 s a turn instead of half a second, so it still reads as turning.
+
+### Fixed
+- The time each draw takes no longer comes on top of the wait, which kept the rate well under ten a second.
+
 ## [0.31.0] - 2027-01-01
 ### Changed
 - The pet, rings, box lights, the agents' lines and the to-do spinner move by the mod's own timer: the app plays no animation inside a mod's picture, so each one is now a still picture drawn again up to five times a second. The timer waits for the pet's next frame when nothing else moves, and stops when the pane is closed.

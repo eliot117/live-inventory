@@ -2362,7 +2362,7 @@ export const register: Register = on => {
         </Box>
       )
       // Asked for last, once everything that is drawn has said whether it moves.
-      if (wait < Infinity) motion.next(clockNow, Math.ceil(wait), (ms, fn) => $.clock.after(ms, fn), () => $.ui.invalidate('ui.render'))
+      if (wait < Infinity) motion.next(clockNow, await $.clock.now(), Math.ceil(wait), (ms, fn) => $.clock.after(ms, fn), () => $.ui.invalidate('ui.render'))
       return pane
     }
     try {

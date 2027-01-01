@@ -168,7 +168,7 @@ export function stepIcon(status: 'pending' | 'in_progress' | 'completed'): strin
     14,
     14,
     `<circle cx="7" cy="7" r="5.5" fill="none" stroke="${CLAY}" stroke-opacity="0.3" stroke-width="2"/>` +
-      `<g ${turns(0.5, 7, 7)}>${line('M7 1.5a5.5 5.5 0 0 1 5.5 5.5', CLAY, 2)}</g>` +
+      `<g ${turns(1.2, 7, 7)}>${line('M7 1.5a5.5 5.5 0 0 1 5.5 5.5', CLAY, 2)}</g>` +
       `<circle cx="7" cy="7" r="2" fill="${CLAY}"/>`,
   )
 }

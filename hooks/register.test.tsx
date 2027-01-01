@@ -4,7 +4,7 @@ type On = Parameters<NonNullable<Parameters<typeof test>[2]>>[1]
 
 import { NO_TEAM, modelName, treeOf, treeSvg, withAgent, withModels, withSession } from './agents'
 import { MOST_LINES, altText, fewLines, liveCard, progressBar, stepIcon, sectionIcon, kindIcon, monogram, connectorTile , titleStrip, stripFits, arrowInset, LAP_MS, petDrawings } from './art'
-import { moves, stillAt, travels, turns } from './motion'
+import { moves, stillAt, ticker, travels, turns } from './motion'
 import { LAYOUT, graphHeight, graphSvg, readGraph } from './graph'
 import { webParts } from './panel'
 const MEMORY = [
@@ -1452,11 +1452,33 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+test('redraws keep their pace however long a draw takes', () => {
+  const motion = ticker()
+  const asked: number[] = []
+  let run = () => {}
+  const after = (ms: number, fn: () => void) => {
+    asked.push(ms)
+    run = fn
+    return { cancel: () => {} }
+  }
+  motion.drawn()
+  motion.next(1000, 1040, 100, after, () => {})
+  expect(asked.at(-1), 'the 40 ms spent drawing come out of the wait').toBe(60)
+  run()
+  motion.drawn()
+  motion.next(1112, 1152, 100, after, () => {})
+  expect(asked.at(-1), 'a draw that arrived 12 ms late does not push the rest back').toBe(48)
+  run()
+  motion.drawn()
+  motion.next(1200, 1350, 100, after, () => {})
+  expect(asked.at(-1), 'a draw longer than the wait asks for the next one at once').toBe(10)
+})
+
 test('a redraw carries a spinner on from where it was, never back to its start', () => {
   const spin = stepIcon('in_progress')
   expect(moves(spin)).toBe(true)
   expect(stillAt(spin, 0), 'at zero').toContain('rotate(0.0 7 7)')
-  expect(stillAt(spin, 2200), 'four turns and two fifths').toContain('rotate(144.0 7 7)')
+  expect(stillAt(spin, 2200), 'one turn and five sixths').toContain('rotate(300.0 7 7)')
   expect(moves(stillAt(spin, 2200)), 'a still picture').toBe(false)
 })
 

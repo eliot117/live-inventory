@@ -201,7 +201,7 @@ export function treeSvg(rows: TreeRow[], width: number, band?: number): string {
       const dash = r.kind === 'session' ? ' stroke-dasharray="4 4"' : ''
       // A working agent's line flows from parent to child, a quarter of a dash and its gap at each redraw: any faster
       // and the eye could no longer tell which way it goes.
-      const flow = r.working ? ` ${travels(0.8, 8)}` : ''
+      const flow = r.working ? ` ${travels(0.4, 8)}` : ''
       return `<path d="M${px} ${from}V${mid(i) - 8}Q${px} ${mid(i)} ${px + 8} ${mid(i)}H${left(r.depth)}" fill="none" stroke="${color}" stroke-width="2" stroke-opacity="0.75"${r.working ? ' stroke-dasharray="5 3"' : dash}${flow}/>`
     })
     .join('')

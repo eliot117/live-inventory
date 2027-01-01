@@ -3,8 +3,8 @@
 // a given moment, and `ticker` has the pane drawn again while anything does move.
 // A mark is written between two @ signs. `esc` takes those out of every text, so no name can look like one.
 
-/** The pane is drawn again this often while something moves. */
-export const TICK_MS = 200
+/** The pane is drawn again this often while something moves: the app takes ten redraws a second and no more. */
+export const TICK_MS = 100
 
 /** The attribute of an element that goes round (cx, cy), one whole turn in this many seconds. */
 export const turns = (seconds: number, cx = 0, cy = 0) => `transform="rotate(@t${seconds}@ ${cx} ${cy})"`
@@ -31,21 +31,29 @@ type Timer = { cancel: () => void }
 export function ticker() {
   let waiting: { timer: Timer; due: number } | undefined
   let fired: number | undefined
+  // When the draw now under way was due, if the timer asked for it: the next one is counted from there.
+  let beat: number | undefined
   return {
     /** Called as a draw starts: true when it was the timer that asked for it. */
     drawn(): boolean {
-      const own = fired !== undefined
+      beat = fired
       fired = undefined
-      return own
+      return beat !== undefined
     },
-    /** Asks for a draw in `wait` ms. One already due by then is kept, unless it is long overdue and so lost. */
-    next(now: number, wait: number, after: (ms: number, fn: () => void) => Timer, redraw: () => void) {
-      const due = now + wait
+    /**
+     * Asks for a draw `wait` ms after the one that began at `began`, less what drawing it has taken by `now`, so
+     * draws keep their pace however long each takes. One already due by then is kept, unless it is long overdue
+     * and so lost.
+     */
+    next(began: number, now: number, wait: number, after: (ms: number, fn: () => void) => Timer, redraw: () => void) {
+      // A draw the timer asked for arrives a little late: counted from its due time, lateness does not add up.
+      const from = beat !== undefined && began >= beat && began - beat < wait ? beat : began
+      const due = from + wait
       if (waiting && waiting.due <= due && waiting.due > now - 1000) return
       waiting?.timer.cancel()
       const mine = { timer: undefined as unknown as Timer, due }
       waiting = mine
-      mine.timer = after(wait, () => {
+      mine.timer = after(Math.max(10, due - now), () => {
         if (waiting !== mine) return
         waiting = undefined
         fired = due
